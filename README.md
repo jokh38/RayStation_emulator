@@ -273,6 +273,10 @@ Patient data must never enter Git. These folders are local and ignored:
 - [Public script catalog](docs/PUBLIC_SCRIPT_CATALOG.md), its [machine-readable index](docs/public_script_catalog.json) and the [MIT reference code](references/public_raystation/README.md)
 - Project docs in [`docs/core/`](docs/core/): [goal](docs/core/goal.md) and [architecture](docs/core/architecture.md)
 
+## License
+
+[MIT](LICENSE). The scripts under `references/public_raystation/` keep their own MIT notices and copyright holders.
+
 ## Disclaimer
 
 This is an independent development aid. It is not affiliated with, endorsed by or supported by RaySearch Laboratories; RayStation is a trademark of RaySearch Laboratories AB. No RaySearch software is included: `contracts.json` and `v2025_hints.json` hold only member names, argument names, access flags and type hints observed in an installed RayStation, and the files under `references/public_raystation/` are third-party MIT-licensed scripts with their own notices.

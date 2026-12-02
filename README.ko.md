@@ -298,6 +298,10 @@ uv run --with ruff ruff check src tools tests scripts         # 줄 길이 120, 
 - [공개 스크립트 카탈로그](docs/PUBLIC_SCRIPT_CATALOG.md), [기계 판독용 색인](docs/public_script_catalog.json), [MIT 참고 코드](references/public_raystation/README.md)
 - [`docs/core/`](docs/core/)의 프로젝트 문서: [목표](docs/core/goal.md), [구조](docs/core/architecture.md)
 
+## 라이선스
+
+[MIT](LICENSE). `references/public_raystation/`의 스크립트는 각자의 MIT 고지와 저작권자를 유지합니다.
+
 ## 고지
 
 이 저장소는 독립적인 개발 보조 도구이며 RaySearch Laboratories와 관련이 없고 그 승인이나 지원을 받지 않습니다. RayStation은 RaySearch Laboratories AB의 상표입니다. RaySearch 소프트웨어는 포함되어 있지 않습니다. `contracts.json`과 `v2025_hints.json`에는 설치된 RayStation에서 관측한 멤버 이름, 인자 이름, 접근 정보, 타입 힌트만 있고, `references/public_raystation/`의 파일은 각자의 고지를 가진 제3자 MIT 라이선스 스크립트입니다.
