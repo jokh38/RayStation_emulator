@@ -49,9 +49,27 @@ The file holds, for the 19 captured types (one object path each, as tools/build_
               first; the stage stops at the first call that returns; commands that would leave the session
               (save, export, import, DICOM, send, approve, load, close, ...) are never called. Close the
               patient WITHOUT saving afterwards.
+  roots     - get_current for each name of ROOT_NAMES and for a made-up name (its refusal may list the valid ones):
+              the Python type, or the error
+  connect   - every public member of the connect module: type, signature, documentation; nothing is called
+  behaviour - how the scripting bridge behaves, read only: the error for a missing member and what hasattr says,
+              per collection of COLLECTIONS its type, len, iteration, indexing by number, negative number, name and
+              past the end, `in`, bool; whether one object read twice is == / is / hashes alike; str and repr
+  queries   - the read-only Get/Query/List commands of QUERIES, called with the arguments given (or derived from the
+              open plan: an isocenter name, an ROI name, every commissioned machine for MachineFeasibilityTest and
+              GetTreatmentMachine): the shape of what they return (types, keys, lengths; values only for machine,
+              site and template data). Script objects returned (site settings, machines, ...) join the census roots
+  census    - (above) also the kind of each value property of every type met: its Python type, object, collection
+              or value, never the value itself
+  setters   - only with SETTERS = True: every help property of the PATHS objects (not the databases) written back
+              with its own value (`obj.Name = obj.Name`): settable, changed, read-only, refused, skipped (an object
+              or collection) or unreadable; values are never recorded. Nothing is saved, but a write can still
+              mark the patient modified or invalidate doses: close the patient WITHOUT saving afterwards.
+              tools/rs_api_access.py reads these records from the result file (rs_api/observed_access.json)
 The result file is written after every section (with "running": the section in progress), so a run that
-RayStation ends keeps what was read. Without VALIDATE nothing is set or saved and no contract command is called except the read-only
-MachineDB.GetTreatmentMachine (devices); items, help and the scripting service's metadata are read.
+RayStation ends keeps what was read. Without VALIDATE and SETTERS nothing is set or saved and the only commands called
+are the read-only ones of QUERIES and MachineDB.GetTreatmentMachine (devices, queries); items, help and the scripting
+service's metadata are read.
 """
 import datetime
 import importlib
@@ -67,6 +85,8 @@ from collections import deque
 OUTPUT_DIRECTORY = ""  # e.g. r"D:\RS_probe"; empty = choose the folder in a popup
 RS_BUILD = ""  # optional: the exact version from About RayStation, e.g. "2023B SP1"
 VALIDATE = False  # the calling stage; read the docstring first
+SETTERS = False  # write every property back with its own value; read the docstring first
+CENSUS_UI = False  # also walk get_current("ui"), RayStation's user interface tree (large; it shares the census bounds)
 INSTALL_REFLECTION = False  # reflect the RayStation installation's scripting assemblies; check the licence first
 VERBOSE = os.environ.get("RS_PROBE_VERBOSE") == "1"
 MAX_TEXT = 200  # characters kept of an item's text value
@@ -107,6 +127,60 @@ PATHS = {
     "OptimizationParameters": "Plan.PlanOptimizations[0].OptimizationParameters",
     "VerificationPlan": "Plan.VerificationPlans[0]",
 }
+DATABASES = ("PatientDB", "MachineDB", "ClinicDB")  # roots without patient data; the setters section skips them
+ROOT_NAMES = tuple(sorted({p.split(".")[0] for p in PATHS.values()})) + ("ui",)
+BOGUS_ROOT = "ProbeNoSuchRoot"
+MISSING_MEMBER = "ProbeNoSuchMember"
+COLLECTIONS = ("Patient.Cases", "Case.TreatmentPlans", "Case.Examinations", "Case.PatientModel.RegionsOfInterest",
+               "Plan.BeamSets", "BeamSet.Beams", "BeamSet.Beams[0].Segments")
+NAME_ITEMS = ("Name", "CaseName", "DicomPlanLabel")  # what a collection element is looked up by
+MAX_DOC = 4000  # characters kept of a connect member's documentation
+MAX_SHAPE_ITEMS = 40  # keys of a dictionary described by the queries section
+# (object kind of PATHS, command, arguments, keep values): read-only commands of the queries section. An argument
+# ("path", p) is read from the open objects at p. Values are kept for machine, site and template data only.
+QUERIES = (
+    ("MachineDB", "QueryCommissionedMachineInfo", {"Filter": {}}, True),
+    ("MachineDB", "QueryUncommissionedMachineInfo", {"Filter": {}}, True),
+    ("MachineDB", "QueryTemplateMachineInfo", {"Filter": {}}, True),
+    ("MachineDB", "GetCtImagingSystemsNameAndCommissionTime", {}, True),
+    ("MachineDB", "GetCbctImagingSystemsNameAndCommissionTime", {}, True),
+    ("ClinicDB", "GetSiteSettings", {}, True),
+    ("ClinicDB", "QueryScriptingEnvironmentInfo", {}, True),
+    ("PatientDB", "GetArcTrajectoryTemplateNames", {}, True),
+    ("PatientDB", "GetBeamListTemplateInfo", {}, True),
+    ("PatientDB", "GetClinicalGoalTemplateInfo", {}, True),
+    ("PatientDB", "GetColorMapTemplateInfo", {}, True),
+    ("PatientDB", "GetMbsModelTemplateInfo", {}, True),
+    ("PatientDB", "GetOptimizationFunctionTemplateInfo", {}, True),
+    ("PatientDB", "GetPatientModelTemplateInfo", {}, True),
+    ("PatientDB", "GetPlanExplorationTemplateInfo", {}, True),
+    ("PatientDB", "GetResponseParametersTemplateInfo", {}, True),
+    ("PatientDB", "GetTemplateMaterialNames", {}, True),
+    ("PatientDB", "GetToleranceTableTemplateInfo", {}, True),
+    ("PatientDB", "ListAllBeamCommissioningFieldNames", {}, True),
+    ("Patient", "GetImagingSystemsNames", {}, True),
+    ("Case", "QueryPlanInfo", {"Filter": {}}, False),
+    ("Plan", "QueryBeamSetInfo", {"Filter": {}}, False),
+    ("Plan", "GetTotalDoseGrid", {}, False),
+    ("BeamSet", "GetPlanningExamination", {}, False),
+    ("BeamSet", "GetTreatmentTechniqueType", {}, True),
+    ("BeamSet", "GetDoseGrid", {}, False),
+    ("BeamSet", "GetStructureSet", {}, False),
+    ("BeamSet", "GetOrderedIsocenters", {}, False),
+    ("BeamSet", "HasImportedDose", {}, True),
+    ("BeamSet", "GetIsocenterData", {"Name": ("path", "BeamSet.Beams[0].Isocenter.Annotation.Name")}, False),
+    ("Examination", "GetExaminationDateTime", {}, False),
+    ("Examination", "GetProtocolName", {}, False),
+    ("Examination", "GetAcquisitionDataFromDicom", {}, False),
+    ("RoiGeometry", "HasContours", {}, True),
+    ("RoiGeometry", "GetRoiVolume", {}, False),
+    ("RoiGeometry", "GetBoundingBox", {}, False),
+    ("RoiGeometry", "GetCenterOfRoi", {}, False),
+    ("FractionDose", "GetDoseStatistic", {"RoiName": ("path", "Case.PatientModel.RegionsOfInterest[0].Name"),
+                                          "DoseType": "Average"}, False),
+)
+READ_ONLY = re.compile(r"read.?only|can'?t set|cannot (be )?set|cannot be mutated|cannot assign|has no setter|"
+                       r"not writable|no set method|property .* not settable", re.IGNORECASE)
 # The contract items and commands (src/rs_emulator/data/contracts.json: 237 and 487);
 # tests/test_probe_raystation.py keeps them equal.
 ITEMS = {
@@ -1018,10 +1092,10 @@ def access_mismatches(bridge, items):
 
 # ---- census: every type reachable from the roots -------------------------------------------------------------
 
-def machine_roots(roots, devices, secrets=()):
-    """{"Machine:<name>": treatment machine} for the machines the devices section listed, read as it reads them."""
+def machine_roots(roots, names, secrets=()):
+    """{"Machine:<name>": treatment machine} for the machine names, read as the devices section reads them."""
     found = {}
-    for name in sorted(devices.get("machines", {})) if "MachineDB" in roots else ():
+    for name in sorted(set(names)) if "MachineDB" in roots else ():
         machine = attempt(lambda name=name: roots["MachineDB"].GetTreatmentMachine(machineName=name, lockMode=None), secrets)
         if not (isinstance(machine, dict) and "error" in machine):
             found["Machine:" + name] = machine
@@ -1052,12 +1126,15 @@ def census(roots, secrets=(), limit=MAX_CENSUS_OBJECTS, seconds=MAX_CENSUS_SECON
         key = tuple(names)
         if key not in types:
             documentation = object_help(obj, secrets)
-            children = [(n, a) for n, a in help_lines(documentation) if a in ("ScriptObject", "ScriptCollection")]
+            listed = help_lines(documentation)
+            children = [(n, a) for n, a in listed if a in ("ScriptObject", "ScriptCollection")]
+            values = {n: value_kind(obj, n, secrets) for n, a in listed if a in ("get", "get/set")}
             if isinstance(documentation, str):
                 help_chars += len(documentation)
                 if help_chars > MAX_CENSUS_HELP_CHARS:
                     documentation = None  # over the limit; dir() and the path still say what the type is
-            types[key] = {"path": path, "seen": 0, "dir": names, "help": documentation, "children": children}
+            types[key] = {"path": path, "seen": 0, "dir": names, "help": documentation, "values": values,
+                          "children": children}
             log("census: type %d at %s" % (len(types), path))
         record = types[key]
         record["seen"] += 1
@@ -1084,12 +1161,278 @@ def census(roots, secrets=(), limit=MAX_CENSUS_OBJECTS, seconds=MAX_CENSUS_SECON
             "types": [{k: v for k, v in r.items() if k != "children"} for r in types.values()]}
 
 
+def value_kind(obj, name, secrets=()):
+    """describe() of one property without its value or sample: type, result (none, value, object, collection),
+    count, element type, members; or unreadable with the error."""
+    try:
+        value = getattr(obj, name)
+    except Exception as error:
+        return {"result": "unreadable", "detail": message(error, secrets)}
+    return {k: v for k, v in describe(value, lambda _: True).items() if k not in ("value", "sample")}
+
+
 def census_summary(found, objects):
     """One line: the types found, how many the 19 objects of the objects section do not have, and how it ended."""
     known = {tuple(o["dir"]) for o in objects.values() if o.get("dir")}
     new = sum(tuple(t["dir"]) not in known for t in found["types"])
     return "census: %d types (%d not among the objects section's) from %d objects, stopped: %s; read errors %d" % (
         len(found["types"]), new, found["visited"], found["stopped"], found["error_count"])
+
+
+# ---- roots and connect ----------------------------------------------------------------------------------------
+
+def read_roots(get_current, names=ROOT_NAMES):
+    """(roots {name: object}, records {name: Python type or {"error"}}) of get_current for each name and for
+    BOGUS_ROOT, whose refusal may list the names RayStation takes."""
+    roots, records = {}, {}
+    for name in tuple(names) + (BOGUS_ROOT,):
+        try:
+            roots[name] = get_current(name)
+        except Exception as error:
+            records[name] = {"error": "%s: %s" % (type(error).__name__, str(error)[:MAX_MESSAGE])}
+            continue
+        records[name] = type(roots[name]).__name__
+    roots.pop(BOGUS_ROOT, None)
+    return roots, records
+
+
+def connect_members(module=None):
+    """{name: {py_type, callable, module, signature, signature_error, text_signature, doc}} of the public members
+    of the connect module (sys.modules; {} when it is not loaded). Nothing is called."""
+    module = module or sys.modules.get("connect")
+    found = {}
+    for name in dir_names(module) if module is not None else ():
+        value = attempt(lambda name=name: getattr(module, name))
+        record = {"py_type": type(value).__name__, "callable": callable(value),
+                  "module": str(getattr(value, "__module__", None))}
+        if callable(value) or inspect.ismodule(value):
+            record.update(zip(("signature", "signature_error", "text_signature"), python_signature(value)))
+            documentation = getattr(value, "__doc__", None)
+            record["doc"] = documentation[:MAX_DOC] if isinstance(documentation, str) else None
+        found[name] = record
+    return found
+
+
+# ---- behaviour: how the scripting bridge acts ------------------------------------------------------------------
+
+def outcome(read, secrets=()):
+    """{py_type[, value]} of what read() returns (the value for a bool, int or None), or {error_type, error}."""
+    try:
+        value = read()
+    except Exception as error:
+        return {"error_type": type(error).__name__, "error": message(error, secrets)}
+    record: dict = {"py_type": type(value).__name__}
+    if value is None or isinstance(value, (bool, int)):
+        record["value"] = value
+    return record
+
+
+def element_name(element):
+    """The first of NAME_ITEMS an element has, or None."""
+    for item in NAME_ITEMS:
+        if has(element, item):
+            return getattr(element, item)
+    return None
+
+
+def collection_behaviour(collection, secrets=()):
+    """How one collection answers len, iteration, indexing (number, negative, past the end, name), `in` and bool."""
+    size = attempt(lambda: len(collection))
+    first = attempt(lambda: collection[0])
+    name = element_name(first) if not isinstance(first, dict) else None
+    record = {"py_type": type(collection).__name__, "net_type": net_type(collection),
+              "len": outcome(lambda: len(collection), secrets),
+              "iterate": outcome(lambda: next(iter(collection)), secrets),
+              "index 0": outcome(lambda: collection[0], secrets),
+              "index -1": outcome(lambda: collection[-1], secrets),
+              "index past the end": outcome(lambda: collection[size if isinstance(size, int) else 10 ** 6], secrets),
+              "bool": outcome(lambda: bool(collection), secrets),
+              "Count": outcome(lambda: collection.Count, secrets)}
+    if name is not None:
+        record["index by name"] = outcome(lambda: collection[name], secrets)
+        record["name in"] = outcome(lambda: name in collection, secrets)
+        record["element in"] = outcome(lambda: first in collection, secrets)
+    return record
+
+
+def bridge_behaviour(roots, secrets=(), collections=COLLECTIONS):
+    """The behaviour section: {missing_member, collections, identity, text}; reads only."""
+    found = {"missing_member": {}, "collections": {}, "identity": {}, "text": {}}
+    for kind in sorted(roots):
+        obj = roots[kind]
+        found["missing_member"][kind] = {"getattr": outcome(lambda obj=obj: getattr(obj, MISSING_MEMBER), secrets),
+                                         "hasattr": outcome(lambda obj=obj: hasattr(obj, MISSING_MEMBER), secrets)}
+    for path in collections:
+        collection = attempt(lambda path=path: resolve(roots, path), secrets)
+        found["collections"][path] = (collection if isinstance(collection, dict) and "error" in collection else
+                                      collection_behaviour(collection, secrets))
+    for path in ("Case", "BeamSet.Beams[0]", "Case.TreatmentPlans[0]"):
+        pair = attempt(lambda path=path: (resolve(roots, path), resolve(roots, path)), secrets)
+        if isinstance(pair, dict):
+            found["identity"][path] = pair
+            continue
+        found["identity"][path], found["text"][path] = identity(*pair, secrets=secrets)
+    return found
+
+
+def identity(a, b, secrets=()):
+    """({==, is, same hash}, {str, repr}) of one object read twice (a, b)."""
+    return ({"==": outcome(lambda: a == b, secrets), "is": outcome(lambda: a is b, secrets),
+             "same hash": outcome(lambda: hash(a) == hash(b), secrets)},
+            {"str": attempt(lambda: scrub(str(a), secrets)[:MAX_TEXT], secrets),
+             "repr": attempt(lambda: scrub(repr(a), secrets)[:MAX_TEXT], secrets)})
+
+
+# ---- queries: read-only commands ------------------------------------------------------------------------------
+
+def shape(value, keep, secrets=(), depth=0):
+    """What a returned value is, as JSON: its type, the keys of a dictionary, the length and first elements of a
+    list; texts and numbers only when keep (texts scrubbed of the patient's name/ID)."""
+    record: dict = {"py_type": type(value).__name__}
+    if value is None or isinstance(value, (bool, int, float, str)):
+        if keep:
+            record["value"] = text(value, lambda s: any(p in s for p in secrets)) if isinstance(value, str) else value
+        return record
+    if depth >= 4:
+        return record
+    if isinstance(value, dict):
+        keys = list(value)[:MAX_SHAPE_ITEMS]
+        record.update(count=len(value), items={scrub(str(k), secrets): shape(value[k], keep, secrets, depth + 1)
+                                               for k in keys})
+        return record
+    found = elements(value)
+    if found is not None:
+        count, first = found
+        record.update(count=count, elements=[shape(v, keep, secrets, depth + 1) for v in first[:SAMPLE if keep else 1]])
+        return record
+    members = help_items(value)
+    record.update(net_type=net_type(value), members=[n for n, _ in members] if members else dir_names(value)[:40])
+    if keep:
+        record["text"] = text(value, lambda s: any(p in s for p in secrets))
+    return record
+
+
+def returns_object(value):
+    """Whether a command returned a script object (for the census), not a value, text, list or dictionary."""
+    return not (value is None or isinstance(value, (bool, int, float, str, dict, list, tuple)) or
+                elements(value) is not None)
+
+
+def query_arguments(roots, arguments):
+    """The arguments with every ("path", p) replaced by the value at p (str of it)."""
+    return {k: str(resolve(roots, v[1])) if isinstance(v, tuple) and v[:1] == ("path",) else v
+            for k, v in arguments.items()}
+
+
+def call_query(roots, kind, name, arguments, keep, secrets=(), paths=PATHS):
+    """(record, returned value or None) of one read-only command."""
+    record = {"type": kind, "path": paths[kind], "name": name, "keep_values": keep}
+    try:
+        obj = resolve(roots, paths[kind])
+        given = query_arguments(roots, arguments)
+    except Exception as error:
+        return dict(record, result="unreachable", detail=message(error, secrets)), None
+    record["arguments"] = sorted(given) if not keep else given
+    try:
+        value = getattr(obj, name)(**given)
+    except Exception as error:
+        return dict(record, result="refused", detail=message(error, secrets)), None
+    return dict(record, result="returned", shape=shape(value, keep, secrets)), value
+
+
+def machine_names(commissioned, devices):
+    """Every machine QueryCommissionedMachineInfo returned ([{"Name": ...}]) and the case's beam sets use."""
+    names = set(devices.get("machines", {}))
+    names.update(str(e["Name"]) for e in commissioned or () if isinstance(e, dict) and "Name" in e)
+    return sorted(names)
+
+
+def run_queries(roots, devices, secrets=(), queries=QUERIES, paths=PATHS):
+    """(records, {census root name: object}): every query of QUERIES, then MachineFeasibilityTest of the current
+    beam set on every machine; the script objects returned and the machines become census roots."""
+    records, objects, commissioned = [], {}, None
+    for kind, name, arguments, keep in queries:
+        record, value = call_query(roots, kind, name, arguments, keep, secrets, paths)
+        records.append(record)
+        if name == "QueryCommissionedMachineInfo":
+            commissioned = value
+        if returns_object(value):
+            objects["Query:%s.%s" % (kind, name)] = value
+        log("query %s.%s: %s" % (kind, name, record["result"]))
+    names = machine_names(commissioned, devices)
+    for machine in names:
+        record, _ = call_query(roots, "BeamSet", "MachineFeasibilityTest", {"TreatmentMachineName": machine}, True,
+                               secrets, paths)
+        records.append(record)
+    objects.update(machine_roots(roots, names, secrets))
+    return records, objects
+
+
+# ---- setters: properties written back with their own value -----------------------------------------------------
+
+def point(p):
+    """{'x', 'y'[, 'z']} of a point-like object."""
+    return dict({"x": p.x, "y": p.y}, **({"z": p.z} if has(p, "z") else {}))
+
+
+def writable_form(value):
+    """The value in a form a setter accepts, or raise TypeError for objects and collections."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    items = None
+    if not isinstance(value, (bytes, dict)) and has(value, "__iter__"):
+        try:
+            items = list(value)
+        except Exception:
+            items = None  # e.g. a .NET DateTime or color: iterable in name only
+    if items is not None and all(has(p, "x") and has(p, "y") for p in items):
+        return [point(p) for p in items]
+    if items is not None and all(v is None or isinstance(v, (bool, int, float, str)) for v in items):
+        return items
+    if has(value, "x") and has(value, "y"):
+        return point(value)
+    raise TypeError(type(value).__name__)
+
+
+def set_back(obj, name, secrets=()):
+    """(result, detail) of writing the property's own value back."""
+    try:
+        value = writable_form(getattr(obj, name))
+    except TypeError as error:
+        return "skipped", "value is a %s" % error
+    except Exception as error:
+        return "unreadable", message(error, secrets)
+    try:
+        setattr(obj, name, value)
+    except Exception as error:
+        detail = message(error, secrets).strip().split("\n")[0]
+        return ("read-only" if READ_ONLY.search(detail) else "refused"), detail
+    try:
+        same = writable_form(getattr(obj, name)) == value
+    except Exception as error:
+        return "changed", "accepted, reading it back failed: %s" % message(error, secrets)
+    return ("settable", "") if same else ("changed", "accepted, but the value read back differs")
+
+
+def probe_setters(roots, secrets=(), paths=PATHS):
+    """[{path, name, help_access, result, detail}] for every help property of the PATHS objects but the databases;
+    values are never recorded."""
+    results = []
+    for kind, path in paths.items():
+        if kind in DATABASES:
+            continue
+        try:
+            obj = resolve(roots, path)
+        except Exception as error:
+            results.append({"path": path, "name": None, "help_access": None, "result": "unreachable",
+                            "detail": message(error, secrets)})
+            continue
+        for name, access in help_items(obj):
+            if access in ("get", "get/set"):
+                result, detail = set_back(obj, name, secrets)
+                results.append({"path": path, "name": name, "help_access": access, "result": result, "detail": detail})
+        log("setters %s" % path)
+    return results
 
 
 # ---- hints: other routes to the API ---------------------------------------------------------------------------
@@ -1304,6 +1647,19 @@ def summary(result):
                          else "", len(packages) if isinstance(packages, list) else packages))
     if result.get("census") is not None:
         lines.append(census_summary(result["census"], objects))
+    if result.get("roots"):
+        lines.append("roots: %s" % ", ".join("%s %s" % (k, "error" if isinstance(v, dict) else v)
+                                              for k, v in sorted(result["roots"].items())))
+    if result.get("connect") is not None:
+        lines.append("connect: %d members" % len(result["connect"]))
+    if result.get("behaviour") is not None:
+        missing = tally(r["getattr"].get("error_type", "no error") for r in result["behaviour"]["missing_member"].values())
+        lines.append("behaviour: missing member raises %s; collections %d" % (
+            missing, len(result["behaviour"]["collections"])))
+    if result.get("queries"):
+        lines.append("queries: %d (%s)" % (len(result["queries"]), count(result["queries"])))
+    if result.get("setters"):
+        lines.append("setters: %s" % count(result["setters"]))
     if result["validate"]:
         lines.append("validate: %s" % count(result["validate"]))
     return lines
@@ -1354,12 +1710,15 @@ def ask(question):
         root.destroy()
 
 
-def run(roots, validate=False, save=None):
+def run(roots, validate=False, save=None, setters=False, root_records=None, census_ui=False):
     """Every probe on roots; the result dictionary (without the file timestamp). save(result), when given, is called
-    before and after every section, the read-only and long-known ones first, the bridge, the census and VALIDATE last."""
+    before and after every section, the read-only and long-known ones first, then the bridge and the census, and the
+    writing ones (SETTERS, VALIDATE) last. root_records is what read_roots says about each get_current name."""
     secrets = secrets_of(roots["Patient"]) if "Patient" in roots else set()
     result = {"python": sys.version.split()[0], "rs_build": RS_BUILD or "unknown", "validate_enabled": validate,
-              "objects": {}, "items": [], "commands": [], "anatomy": {}, "sources": {}, "validate": []}
+              "setters_enabled": setters, "roots": root_records or {}, "objects": {}, "items": [], "commands": [],
+              "anatomy": {}, "sources": {}, "queries": [], "setters": [], "validate": []}
+    found = {}  # script objects the queries returned: census roots
 
     def section(name, compute):
         log(name)
@@ -1369,18 +1728,27 @@ def run(roots, validate=False, save=None):
         value = compute()
         if name == "commands":
             result["commands"], result["anatomy"] = value
+        elif name == "queries":
+            result["queries"], objects = value
+            found.update(objects)
         else:
             result[name] = value
         result["summary"] = summary(result)
 
+    walked = {k: v for k, v in roots.items() if census_ui or k != "ui"}
     section("objects", lambda: read_objects(roots, secrets))
     section("items", lambda: probe_items(roots, secrets))
     section("commands", lambda: inspect_commands(roots, secrets))
+    section("connect", connect_members)
+    section("behaviour", lambda: bridge_behaviour(roots, secrets))
     section("sources", read_sources)
     section("devices", lambda: beam_devices(roots, secrets))
+    section("queries", lambda: run_queries(roots, result["devices"], secrets))
     section("hints", lambda: api_hints(roots, secrets))
     section("bridge", lambda: service_metadata(roots, secrets))
-    section("census", lambda: census(dict(roots, **machine_roots(roots, result["devices"], secrets)), secrets))
+    section("census", lambda: census(dict(walked, **found), secrets))
+    if setters:
+        section("setters", lambda: probe_setters(roots, secrets))
     if validate:
         section("validate", lambda: validate_commands(roots, secrets))
     del result["running"]
@@ -1400,24 +1768,26 @@ def write_result(folder, result, now):
 
 def main():
     from connect import get_current  # RayStation only
-    if VALIDATE and not ask("VALIDATE calls every command once with only a made-up keyword, so that RayStation's "
-                            "argument check answers. It stops if any call runs.\n\nUse a TEST patient and close "
-                            "it WITHOUT saving afterwards.\n\nContinue?"):
+    writes = [warning for flag, warning in (
+        (SETTERS, "SETTERS writes every property of the open objects back with its own value."),
+        (VALIDATE, ("VALIDATE calls every command once with only a made-up keyword, so that RayStation's argument "
+                    "check answers. It stops if any call runs."))) if flag]
+    if writes and not ask("\n\n".join(writes) + "\n\nUse a TEST patient and close it WITHOUT saving afterwards."
+                                                "\n\nContinue?"):
         return
     folder = output_directory()
     if not folder:
         return
-    roots = {}
-    for name in sorted({p.split(".")[0] for p in PATHS.values()}):
-        try:
-            roots[name] = get_current(name)
-        except Exception as error:
-            print("No current %s: %s" % (name, error))
+    roots, records = read_roots(get_current)
+    for name, record in sorted(records.items()):
+        if isinstance(record, dict) and name != BOGUS_ROOT:
+            print("No current %s: %s" % (name, record["error"]))
     now = datetime.datetime.now()
-    result = run(roots, VALIDATE, save=lambda partial: write_result(folder, partial, now))
+    result = run(roots, VALIDATE, save=lambda partial: write_result(folder, partial, now), setters=SETTERS,
+                 root_records=records, census_ui=CENSUS_UI)
     path = write_result(folder, result, now)
     print("\n".join(result["summary"]))
-    print("Saved %s%s" % (path, "\nClose the patient WITHOUT saving." if VALIDATE else ""))
+    print("Saved %s%s" % (path, "\nClose the patient WITHOUT saving." if writes else ""))
 
 
 if __name__ == "__main__":

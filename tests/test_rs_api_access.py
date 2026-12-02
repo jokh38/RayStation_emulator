@@ -1,20 +1,15 @@
 import contextlib
-import datetime
 import importlib.util
 import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location("rs_api_access", _ROOT / "tools" / "rs_api_access.py")
 tool = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(tool)
-_PROBE_SPEC = importlib.util.spec_from_file_location("probe_rs_setters", _ROOT / "tools" / "probe_rs_setters.py")
-probe = importlib.util.module_from_spec(_PROBE_SPEC)
-_PROBE_SPEC.loader.exec_module(probe)
 
 HELP_LINES = [
     " |  Data value descriptors:",
@@ -106,88 +101,7 @@ class RsApiAccessTests(unittest.TestCase):
         self.assertEqual(status, 0, out.getvalue())
 
 
-class FakeBeam:
-    """A RayStation-like object: help text in __doc__, properties that accept or refuse writes."""
-    __doc__ = HELP + "\n |    Positions (get)\n |      Spots.\n |    \n |    Segments (get)\n |      Layers.\n"
-
-    def __init__(self):
-        self._mu, self._positions = 2.5, [SimpleNamespace(x=1.0, y=2.0)]
-        self.Name = "B1"  # a plain attribute: settable
-        self.Segments = [object()]
-
-    @property
-    def BeamMU(self):
-        return self._mu
-
-    @BeamMU.setter
-    def BeamMU(self, value):
-        self._mu = value + 1  # accepts, but stores another value
-
-    @property
-    def SnoutPosition(self):
-        return 40.0  # no setter: AttributeError "can't set attribute"
-
-    @property
-    def Positions(self):
-        return self._positions
-
-    @Positions.setter
-    def Positions(self, value):
-        if not isinstance(value[0], dict):
-            raise TypeError("expected dictionaries")
-        self._positions = [SimpleNamespace(**p) for p in value]
-
-
-class RsPoint:
-    """RayStation's expando objects raise KeyError, not AttributeError, for a missing attribute."""
-    def __init__(self, **values):
-        self.__dict__["values"] = values
-
-    def __getattr__(self, name):
-        return self.__dict__["values"][name]
-
-
-class NonSequence:
-    def __iter__(self):
-        raise TypeError("iteration over non-sequence")
-
-
-class ProbeRsSettersTests(unittest.TestCase):
-    def test_values_of_raystation_objects_are_written_back_or_skipped(self):
-        self.assertEqual(probe.writable_form([RsPoint(x=1.0, y=2.0)]), [{"x": 1.0, "y": 2.0}])
-        self.assertEqual(probe.writable_form(RsPoint(x=1.0, y=2.0, z=3.0)), {"x": 1.0, "y": 2.0, "z": 3.0})
-        for value in (NonSequence(), RsPoint(MachineName="G1")):
-            with self.assertRaises(TypeError):
-                probe.writable_form(value)
-        self.assertTrue(probe.READ_ONLY.search("InvalidOperationException: Member BeamMU cannot be mutated directly."))
-
-    def test_each_help_property_is_written_back_and_classified(self):
-        results = probe.probe({"BeamSet": SimpleNamespace(Beams=[FakeBeam()])}, ("BeamSet.Beams[0]", "Plan"))
-        got = {(r["path"], r["name"]): (r["help_access"], r["result"]) for r in results}
-        self.assertEqual(got, {
-            ("BeamSet.Beams[0]", "BeamMU"): ("get", "changed"),
-            ("BeamSet.Beams[0]", "Name"): ("get/set", "settable"),
-            ("BeamSet.Beams[0]", "SnoutPosition"): ("get", "read-only"),
-            ("BeamSet.Beams[0]", "Positions"): ("get", "settable"),  # x/y objects are written back as dicts
-            ("BeamSet.Beams[0]", "Segments"): ("get", "skipped"),
-            ("Plan", None): (None, "unreachable"),
-        })
-        self.assertNotIn("40.0", json.dumps(results))  # values are never recorded
-        self.assertIn("read-only (1): BeamSet.Beams[0].SnoutPosition", probe.summary(results))
-        lines = probe.table(results).split("\n")
-        self.assertEqual(lines[0], "result\tproperty\thelp\tdetail")
-        self.assertEqual(len(lines), 1 + len(results))  # every property, not a shortened list
-        self.assertIn("settable\tBeamSet.Beams[0].Name\tget/set\t", lines)
-        self.assertIn("unreachable\tPlan\t-\t", "\n".join(lines))
-        with tempfile.TemporaryDirectory() as folder:
-            text_path, json_path = probe.write_results(folder, results, datetime.datetime(2026, 11, 24, 9, 30, 5))
-            self.assertEqual(Path(text_path).name, "rs_setter_probe_20261124_093005.txt")
-            text = Path(text_path).read_text(encoding="utf-8")
-            self.assertTrue(text.startswith("RayStation setter probe 2026-11-24T09:30:05"))
-            self.assertIn(probe.table(results), text)
-            self.assertIn("read-only (1):", text)
-            self.assertEqual(json.loads(Path(json_path).read_text(encoding="utf-8"))["results"], results)
-
+class ObservedAccessTests(unittest.TestCase):
     def test_audit_uses_the_probe_results(self):
         results = {"probed": "2026-11-24T10:00:00", "results": [
             {"path": "BeamSet.Beams[0]", "name": "SnoutPosition", "help_access": "get", "result": "settable",
@@ -196,6 +110,10 @@ class ProbeRsSettersTests(unittest.TestCase):
              "detail": "InvalidOperationException: locked"},
             {"path": "BeamSet.Beams[0]", "name": "BeamMU", "help_access": "get", "result": "read-only",
              "detail": "x"}]}
+        for key in ("results", "setters"):  # the earlier setter probe's file, a probe_raystation.py result
+            self.check_audit({"probed": results["probed"], "validate": [], key: results["results"]})
+
+    def check_audit(self, results):
         saved = dict(tool.OBSERVED)
         try:
             with tempfile.TemporaryDirectory() as folder:

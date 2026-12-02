@@ -139,7 +139,7 @@ uv run python tools/rs_api_access.py members      # 속성 접근 표
 - `!!`: RS가 설정을 거부하는 속성
 - `??`: 도움말에 없는 키워드, 또는 RS가 거부한 인자 조합
 
-멤버에 값을 넣거나 새 인자를 넘기는 스크립트를 RS에서 실행하기 전에는 `!!`를 모두 해결하고 `??`를 모두 읽어 보세요. `audit`가 읽는 `rs_api/observed_access.json`은 아래의 `tools/probe_rs_setters.py`로 만듭니다. RS에서 새로 관측한 사실은 해당 도구의 `OBSERVED`/`OBSERVED_CALLS`에 기록합니다.
+멤버에 값을 넣거나 새 인자를 넘기는 스크립트를 RS에서 실행하기 전에는 `!!`를 모두 해결하고 `??`를 모두 읽어 보세요. `audit`가 읽는 `rs_api/observed_access.json`은 아래의 `tools/probe_raystation.py`를 `SETTERS = True`로 실행한 결과입니다. RS에서 새로 관측한 사실은 해당 도구의 `OBSERVED`/`OBSERVED_CALLS`에 기록합니다.
 
 `tools/audit_public_script.py`는 스크립트를 import하거나 실행하지 않고 속성 호출 목록을 만듭니다. 분류용 도구이며 타입 검사기가 아닙니다.
 
@@ -171,20 +171,19 @@ uv run python tools/rs_api_access.py members      # 속성 접근 표
 | --- | --- |
 | `tools/export_rs_api.py` | 계획·선량 메서드를 호출하지 않고 RS API 메타데이터를 내보냅니다. 표준 라이브러리만 씁니다. RS에서 선택해 출력 폴더를 고르거나, RS 콘솔에서 `main([...])`을 실행합니다. [RS 내보내기 안내](docs/API_EXPORT.md) 참고 |
 | `tools/probe_raystation.py` | 스크립트 하나, 결과 파일 하나 `rs_probe_<date>_<time>.json` (아래 설명) |
-| `tools/probe_rs_setters.py` | 스크립트로 설정할 수 있는 속성을 확인합니다. 결과 `.json`을 `audit`용 `rs_api/observed_access.json`으로 복사합니다 |
-| `tools/probe_ambiguous.py` | 에뮬레이터가 아직 추측하는 부분(없는 멤버의 예외, 처방 목록 이름 등)을 확인합니다 |
-| `tools/probe_layer_copy.py` | 변환된 플랜을 원본과 레이어 단위로 비교합니다 |
-| `tools/probe_batch_failures.py` | 단종 장비의 빔셋을 선택한 상태에서, 커미셔닝된 이온 장비별 레인지 시프터·스나우트·스팟 튠, 빔이 쓰는 값, `CreatePBSIonBeam` 도움말을 보고합니다 |
 
-**`probe_raystation.py`**는 PBS 플랜을 선택한 상태에서 실행합니다. `VALIDATE`가 없으면 아무것도 설정·호출·저장하지 않습니다. 결과는 아래 섹션들로 기록하며, 섹션이 끝날 때마다 파일을 쓰므로 RS가 실행을 끊어도 그때까지 읽은 내용은 남습니다.
+**`probe_raystation.py`**는 PBS 플랜을 선택한 상태에서 실행합니다. `VALIDATE`와 `SETTERS`가 없으면 아무것도 설정·저장하지 않고, 읽기 전용 명령(`QUERIES`)만 호출합니다. 결과는 아래 섹션들로 기록하며, 섹션이 끝날 때마다 파일을 쓰므로 RS가 실행을 끊어도 그때까지 읽은 내용은 남습니다.
 - **objects**: 객체별 도움말과 `dir()` 이름, 한 번씩 읽은 계약 속성(환자 정보와 자유 텍스트 값은 가림), 호출하지 않고 조회만 한 명령(도움말 인자와 `Returns:`, Python 시그니처, 가능하면 .NET 리플렉션 시그니처)
 - **devices**: 케이스 플랜의 모든 빔과 그 `RangeShifterId`, 첫 레이어의 `LeafPositions`
 - **bridge**: RS 스크립팅 서비스가 알려 주는 객체별 멤버와 접근 방식(`GetMembers`), 그리고 그것이 도움말과 다른 곳
 - **hints**: 브리지 어셈블리의 .NET 리플렉션, 파일 버전(RS 빌드), 문서 파일, 설치 폴더의 파일 이름과 설치된 Python 패키지
 - **sources**: `connect` 소스와 설치된 `raystation.v2025` 패키지
-- **census**: 루트와 케이스 장비에서 닿을 수 있는 모든 객체 타입. `MAX_CENSUS_OBJECTS`/`MAX_CENSUS_SECONDS`로 제한합니다. 실제로 있는 데이터만 만나므로, 가능한 한 다양한 데이터가 있는 테스트 케이스를 여세요.
+- **roots**와 **connect**: 응답하는 `get_current` 이름(`ui`와 지어낸 이름 포함), `connect` 모듈의 모든 멤버와 시그니처·문서
+- **behaviour**: 스크립팅 브리지의 동작. 없는 멤버의 예외와 `hasattr`, 컬렉션 인덱싱(번호, 음수, 이름, 범위 밖), `in`, 동일성, `str`/`repr`
+- **queries**: `QUERIES`의 읽기 전용 명령(장비, 영상 장치, 사이트와 템플릿 목록, 플랜과 빔셋 정보, 선량 격자, 아이소센터, ROI 형상과 선량 통계)을 고정 또는 열린 객체에서 읽은 인자로 호출해 반환값의 형태를 기록합니다. 값은 장비, 사이트, 템플릿 정보만 남깁니다. 현재 빔셋에 대해 커미셔닝된 모든 장비로 `MachineFeasibilityTest`도 실행합니다
+- **census**: 루트, 커미셔닝된 모든 장비, 쿼리가 돌려준 객체에서 닿을 수 있는 모든 객체 타입과 각 속성의 타입(값은 남기지 않음). `MAX_CENSUS_OBJECTS`/`MAX_CENSUS_SECONDS`로 제한합니다. `CENSUS_UI = True`면 `get_current("ui")`도 탐색합니다. 실제로 있는 데이터만 만나므로, 가능한 한 다양한 데이터가 있는 테스트 케이스를 여세요.
 
-`VALIDATE = True`로 두면 각 명령을 지어낸 키워드 하나로 호출해 RS의 인자 검사 응답을 받습니다. 실제로 실행되는 첫 호출에서 멈추고, 저장·내보내기·가져오기·불러오기·닫기는 호출하지 않습니다. `tools/export_rs_api.py --from-probe <file> --output <dir>`는 프로브 결과를 일반 API 내보내기 형식으로 바꿔 주므로 익스포터를 RS에서 따로 실행하지 않아도 됩니다.
+`SETTERS = True`로 두면 열린 객체의 모든 속성에 자기 값을 다시 써서 스크립트로 설정할 수 있는지 기록합니다(값은 남기지 않음). 결과를 `audit`용 `rs_api/observed_access.json`으로 복사합니다. `VALIDATE = True`로 두면 각 명령을 지어낸 키워드 하나로 호출해 RS의 인자 검사 응답을 받습니다. 실제로 실행되는 첫 호출에서 멈추고, 저장·내보내기·가져오기·불러오기·닫기는 호출하지 않습니다. `tools/export_rs_api.py --from-probe <file> --output <dir>`는 프로브 결과를 일반 API 내보내기 형식으로 바꿔 주므로 익스포터를 RS에서 따로 실행하지 않아도 됩니다.
 
 로컬 수집 자료로 **계약 다시 만들기**:
 
@@ -199,7 +198,7 @@ uv run python tools/build_v2025_hints.py rs_api/probes/rs_probe_20261127_190437.
 ## 테스트와 린트
 
 ```bash
-uv run python -m unittest discover -s tests                    # 테스트 126개
+uv run python -m unittest discover -s tests                    # 테스트 133개
 xvfb-run -a uv run python -m unittest discover -s tests       # Tk 창 테스트 포함 (Linux)
 uv run --with ruff ruff check src tools tests scripts         # 줄 길이 120, pyproject.toml에 설정
 ```

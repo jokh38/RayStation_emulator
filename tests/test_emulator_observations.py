@@ -255,46 +255,5 @@ class OverrideOnEmulatorTests(unittest.TestCase):
         self.assertEqual(notes, ["CT Treatment-250430 copied to Treatment-250430-copied with imaging system CT 2024"])
 
 
-class ProbeTests(unittest.TestCase):
-    def test_the_ambiguity_probe_reports_every_question(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("probe_ambiguous", ROOT / "tools" / "probe_ambiguous.py")
-        probe = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(probe)
-        session = Session.from_fixture(OBSERVED)
-        with session.activate():
-            bs, plan = session.current["BeamSet"], session.current["Plan"]
-            bs.AddRoiPrescriptionDoseReference(RoiName="PTV", DoseValue=6000, DoseVolume=95)
-            plan.PlanOptimizations[0].AddOptimizationFunction(FunctionType="DoseFallOff", RoiName="External")
-            report = probe.report()
-        for k in range(1, 10):
-            self.assertIn("======== Q%d " % k, report)
-        self.assertIn("G2           str \"Beam '1G045' is infeasible due to the following broken rules:\\n  Invalid "
-                      "collimator angle\\n\"", report)
-        self.assertIn("Prescription.DosePrescriptions: <AttributeError: Object has no member 'DosePrescriptions'.>", report)
-        self.assertIn("group 4DCT 250430 (Type Collection4dct)", report)
-        self.assertNotIn("Synthetic^Patient", report)  # no patient names or IDs
-        self.assertNotIn("SYNTHETIC-001", report)
-
-    def test_the_batch_failure_probe_reports_every_question(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("probe_batch_failures", ROOT / "tools" / "probe_batch_failures.py")
-        probe = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(probe)
-        session = Session.from_fixture(OBSERVED)
-        with session.activate():
-            report = probe.report()
-        for k in range(1, 12):
-            self.assertIn("======== R%d " % k, report)
-        self.assertIn("is no phase plan <plan>_<phase CT>", report)  # the fixture's plan is a source plan
-        self.assertIn("Segments[0].Spots present", report)
-        self.assertNotIn("SECTION FAILED", report)
-        self.assertIn("range shifter list RangeShifters: 2 item(s)", report)  # read although the help omits it
-        self.assertIn("snout list Snouts: <AttributeError", report)  # a missing member is reported, not listed
-        self.assertIn("beam 1G045 SnoutId Short: in no machine list", report)
-        self.assertNotIn("Synthetic^Patient", report)  # no patient names or IDs
-        self.assertNotIn("SYNTHETIC-001", report)
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@ whole story: `Beam.BeamMU` is "(get)" and the probe was refused ("cannot be
 mutated directly") on an existing beam, yet `BeamMU = ...` worked on a beam just
 made by CreatePBSIonBeam. So each property also shows what RayStation logs or
 RaySearch scripts showed (OBSERVED),
-and what tools/probe_rs_setters.py found in RayStation (rs_api/observed_access.json,
+and what tools/probe_raystation.py with SETTERS found in RayStation (rs_api/observed_access.json,
 when present: "settable" and "changed" count as settable, "read-only" and
 "refused" are flagged even when the help says "(get/set)").
 
@@ -138,12 +138,14 @@ def restrictions(documentation, keywords, width=160):
 
 
 def load_observed(path):
-    """{(object path, property): text} from a probe_rs_setters.py results file, for settable and refused
-    properties (other results say nothing about access)."""
+    """{(object path, property): text} from a tools/probe_raystation.py result run with SETTERS (its "setters"
+    records; "results" in files of the earlier setter probe), for settable and refused properties (other results
+    say nothing about access)."""
     data = json.loads(path.read_text(encoding="utf-8"))
     found = {(r["path"], r["name"]): "%s (probe %s)%s" % (r["result"], data.get("probed", "?"),
                                                           ": " + r["detail"] if r["detail"] else "")
-             for r in data["results"] if r["result"] in SETTABLE_RESULTS + REFUSED_RESULTS}
+             for r in data.get("setters") or data.get("results") or []
+             if r["result"] in SETTABLE_RESULTS + REFUSED_RESULTS}
     log("%d observations from %s" % (len(found), path))
     return found
 
@@ -232,7 +234,7 @@ def main(argv=None):
                         help="progress on stderr (also RS_API_ACCESS_VERBOSE=1)")
     parser.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG)
     parser.add_argument("--observed", type=Path, default=DEFAULT_OBSERVED,
-                        help="probe_rs_setters.py results (used when the file exists)")
+                        help="a probe_raystation.py result run with SETTERS (used when the file exists)")
     parser.add_argument("--hints", type=Path, default=DEFAULT_HINTS,
                         help="build_v2025_hints.py output: v2025's required arguments as ?? notes (when it exists)")
     sub = parser.add_subparsers(dest="command", required=True)

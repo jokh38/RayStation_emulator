@@ -280,21 +280,29 @@ class ResultTests(unittest.TestCase):
             saved = []
             result = probe.run(roots, save=lambda partial: saved.append((partial.get("running"),
                                                                          sorted(partial))))
-            self.assertEqual(session.trace[before:], [])  # nothing called without VALIDATE
+            called = {t["name"] for t in session.trace[before:]}
         self.assertEqual(len([r for r in result["items"] if not r.get("new")]), 237)
         self.assertEqual(len([r for r in result["commands"] if not r.get("new")]), 487)
-        self.assertEqual(result["validate"], [])
-        self.assertEqual([running for running, _ in saved], ["objects", "items", "commands", "sources", "devices",
-                                                             "hints", "bridge", "census", None])
-        self.assertIn("devices", saved[6][1])  # a run ended in the bridge section keeps every section before it
+        # without VALIDATE and SETTERS only the read-only queries are called
+        self.assertEqual({t["kind"] for t in session.trace[before:]}, {"call"})
+        self.assertLessEqual(called, {name for _, name, _, _ in probe.QUERIES} | {"MachineFeasibilityTest"})
+        self.assertIn("GetIsocenterData", called)  # its Name read from the beam's isocenter
+        self.assertEqual((result["validate"], result["setters"]), ([], []))
+        self.assertEqual([running for running, _ in saved], ["objects", "items", "commands", "connect", "behaviour",
+                                                             "sources", "devices", "queries", "hints", "bridge",
+                                                             "census", None])
+        self.assertIn("queries", saved[9][1])  # a run ended in the bridge section keeps every section before it
         self.assertNotIn("running", result)
         self.assertEqual({probe.leaf_kind(b) for b in result["devices"]["beams"]}, {"list of 2: float64 46, float64 46"})
         self.assertEqual(result["devices"]["machines"], {})  # no MachineDB root: GetTreatmentMachine is not called
         self.assertEqual(result["bridge"], {})  # no pythonnet: the scripting service is not asked
-        self.assertTrue(result["summary"][-2].startswith("hints: assemblies: -; bridge types 0;"))
-        # the emulator's objects give no RayStation help, so the census meets the roots only, with one dir()
-        self.assertEqual(result["summary"][-1], "census: 1 types (1 not among the objects section's) from 5 objects, "
-                                                "stopped: complete; read errors 0")
+        lines = {line.split(":")[0]: line for line in result["summary"]}
+        self.assertTrue(lines["hints"].startswith("hints: assemblies: -; bridge types 0;"))
+        # the emulator's objects give no RayStation help, so the census meets the roots and what the queries
+        # returned (no MachineDB root: no machine), each with its dir()
+        self.assertEqual(lines["census"], "census: 3 types (3 not among the objects section's) from 8 objects, "
+                                          "stopped: complete; read errors 0")
+        self.assertEqual(lines["behaviour"], "behaviour: missing member raises AttributeError 5; collections 7")
         with tempfile.TemporaryDirectory() as folder:
             path = probe.write_result(folder, result, datetime.datetime(2026, 11, 27, 10, 0, 0))
             exporter.from_probe(path, Path(folder) / "export")  # the emulator lists no dir() names or RS help
@@ -458,13 +466,25 @@ class CensusTests(unittest.TestCase):
                          "census: 5 types (4 not among the objects section's) from %d objects, stopped: complete; "
                          "read errors 1" % found["visited"])
 
-    def test_machines_listed_by_devices_become_roots(self):
+    def test_machines_become_roots(self):
         calls = []
         machine_db = SimpleNamespace(GetTreatmentMachine=lambda **kw: calls.append(kw) or ("machine", kw["machineName"]))
-        found = probe.machine_roots({"MachineDB": machine_db}, {"machines": {"G2": {}, "G1_LS": {}}})
+        found = probe.machine_roots({"MachineDB": machine_db}, ["G2", "G1_LS", "G2"])
         self.assertEqual(found, {"Machine:G1_LS": ("machine", "G1_LS"), "Machine:G2": ("machine", "G2")})
         self.assertEqual(calls[0], {"machineName": "G1_LS", "lockMode": None})
-        self.assertEqual(probe.machine_roots({}, {"machines": {"G2": {}}}), {})
+        self.assertEqual(probe.machine_roots({}, ["G2"]), {})
+
+    def test_value_kinds_of_every_type_never_values(self):
+        plan = Helped(["Name (get/set)", "Dose (get)", "Beams -> ScriptCollection", "Gone (get)"], Name="DOE plan",
+                      Dose=1.5, Beams=[])
+        found = probe.census({"Plan": plan}, {"DOE"})
+        values = found["types"][0]["values"]
+        self.assertEqual(values["Name"], {"py_type": "str", "result": "value"})
+        self.assertEqual(values["Dose"], {"py_type": "float", "result": "value"})
+        self.assertEqual(values["Gone"]["result"], "unreadable")
+        self.assertNotIn("Beams", values)  # followed by the census, not described
+        self.assertNotIn("DOE", json.dumps(values))
+        self.assertNotIn("1.5", json.dumps(values))
 
 
 class PrintingHelpTests(unittest.TestCase):
@@ -566,6 +586,181 @@ class HintsTests(unittest.TestCase):
             self.assertEqual(Path(reference).relative_to(root).as_posix(), "ScriptClient/ScriptClient.dll")
         self.assertEqual(probe.scrub_tree({"C:/Users/jdoe/a": ["jdoe", 1]}, {"jdoe"}),
                          {"C:/Users/<redacted>/a": ["<redacted>", 1]})
+
+
+OBSERVED = _ROOT / "fixtures" / "observed" / "g1_ls_4dct.json"
+
+
+def observed_roots():
+    from connect import get_current
+    return probe.read_roots(get_current)
+
+
+class RootsAndConnectTests(unittest.TestCase):
+    def test_every_root_name_and_a_made_up_one_are_asked(self):
+        asked = []
+
+        def get_current(name):
+            asked.append(name)
+            if name in ("ui", probe.BOGUS_ROOT):
+                raise ValueError("Unknown context %s; valid: Patient, Case" % name)
+            return Helped([], Name=name)
+        roots, records = probe.read_roots(get_current)
+        self.assertEqual(asked, list(probe.ROOT_NAMES) + [probe.BOGUS_ROOT])
+        self.assertEqual(sorted(roots), sorted(n for n in probe.ROOT_NAMES if n != "ui"))
+        self.assertEqual(records["Case"], "Helped")
+        self.assertEqual(records[probe.BOGUS_ROOT], {"error": "ValueError: Unknown context ProbeNoSuchRoot; valid: "
+                                                              "Patient, Case"})
+
+    def test_connect_members_are_described_and_never_called(self):
+        def get_current(name):
+            """Returns the current object."""
+            raise AssertionError("called")
+        module = types.ModuleType("connect")
+        module.__dict__.update(get_current=get_current, VERSION="1.0", _hidden=1)
+        found = probe.connect_members(module)
+        self.assertEqual(sorted(found), ["VERSION", "get_current"])
+        self.assertEqual(found["get_current"]["signature"], "(name)")
+        self.assertEqual(found["get_current"]["doc"], "Returns the current object.")
+        self.assertEqual(found["VERSION"], {"py_type": "str", "callable": False, "module": "None"})
+
+
+class BehaviourTests(unittest.TestCase):
+    def test_bridge_behaviour_on_the_emulator(self):
+        session = Session.from_fixture(OBSERVED)
+        with session.activate():
+            roots, _ = observed_roots()
+            found = probe.bridge_behaviour(roots)
+        self.assertEqual(found["missing_member"]["Case"]["getattr"]["error_type"], "AttributeError")
+        self.assertEqual(found["missing_member"]["Case"]["hasattr"], {"py_type": "bool", "value": False})
+        plans = found["collections"]["Case.TreatmentPlans"]
+        self.assertEqual(plans["len"], {"py_type": "int", "value": 1})
+        self.assertEqual(plans["index past the end"]["error_type"], "IndexError")
+        self.assertEqual(plans["index by name"], {"py_type": "Plan"})
+        self.assertEqual(found["identity"]["Case"]["is"], {"py_type": "bool", "value": True})
+        self.assertIn("str", found["text"]["Case"])
+
+    def test_a_raystation_style_missing_member_is_recorded_not_raised(self):
+        point = RsPoint(x=1.0)  # raises KeyError: hasattr itself raises then
+        found = probe.bridge_behaviour({"Point": point}, collections=("Point.Nothing",))
+        self.assertEqual(found["missing_member"]["Point"]["getattr"]["error_type"], "KeyError")
+        self.assertEqual(found["missing_member"]["Point"]["hasattr"]["error_type"], "KeyError")
+        self.assertIn("error", found["collections"]["Point.Nothing"])
+
+
+class QueriesTests(unittest.TestCase):
+    def test_queries_on_the_emulator(self):
+        session = Session.from_fixture(OBSERVED)
+        with session.activate():
+            roots, _ = observed_roots()
+            records, objects = probe.run_queries(roots, {"machines": {}}, {"SYNTHETIC-001"})
+        by_name = {}
+        for record in records:
+            by_name.setdefault(record["name"], []).append(record)
+        machines = by_name["QueryCommissionedMachineInfo"][0]
+        self.assertEqual(machines["shape"]["elements"][0]["items"]["Name"], {"py_type": "str", "value": "G1_LS"})
+        plans = by_name["QueryPlanInfo"][0]
+        self.assertEqual(plans["shape"]["elements"][0]["items"]["Name"], {"py_type": "str"})  # patient data: no value
+        self.assertEqual(plans["arguments"], ["Filter"])
+        self.assertEqual(by_name["GetIsocenterData"][0]["result"], "returned")
+        self.assertIn("not implemented", by_name["QueryTemplateMachineInfo"][0]["detail"])
+        feasibility = {r["arguments"]["TreatmentMachineName"]: r["shape"]["value"]
+                       for r in by_name["MachineFeasibilityTest"]}
+        self.assertEqual(sorted(feasibility), ["G1_LS", "G2"])  # every commissioned machine
+        self.assertIn("Invalid collimator angle", feasibility["G2"])
+        self.assertLessEqual({"Machine:G1_LS", "Machine:G2", "Query:ClinicDB.GetSiteSettings"}, set(objects))
+        self.assertNotIn("Query:Case.QueryPlanInfo", objects)  # a list is no census root
+        self.assertNotIn("SYNTHETIC-001", json.dumps(records))
+
+    def test_unreachable_objects_and_arguments(self):
+        queries = (("Case", "QueryPlanInfo", {"Filter": {}}, False),
+                   ("BeamSet", "GetIsocenterData", {"Name": ("path", "BeamSet.Beams[0].Isocenter.Annotation.Name")},
+                    False))
+        records, objects = probe.run_queries({"BeamSet": SimpleNamespace(Beams=[])}, {}, queries=queries)
+        self.assertEqual([r["result"] for r in records], ["unreachable", "unreachable"])
+        self.assertEqual(objects, {})
+
+    def test_shapes_keep_values_only_when_asked(self):
+        value = {"CT": [1.5, "DOE scan"], "n": None}
+        self.assertEqual(probe.shape(value, False), {"py_type": "dict", "count": 2, "items": {
+            "CT": {"py_type": "list", "count": 2, "elements": [{"py_type": "float"}]}, "n": {"py_type": "NoneType"}}})
+        kept = probe.shape(value, True, {"DOE"})
+        self.assertEqual(kept["items"]["CT"]["elements"], [{"py_type": "float", "value": 1.5},
+                                                           {"py_type": "str", "value": "<redacted>"}])
+
+
+class FakeBeam:
+    """A RayStation-like object: help text in __doc__, properties that accept or refuse writes."""
+    __doc__ = (" |  Data value descriptors:\n |    BeamMU (get)\n |    Name (get/set)\n |    SnoutPosition (get)\n"
+               " |    Positions (get)\n |    Segments -> ScriptCollection\n |    Rows (get)")
+
+    def __init__(self):
+        self._mu, self._positions = 2.5, [SimpleNamespace(x=1.0, y=2.0)]
+        self.Name = "B1"  # a plain attribute: settable
+        self.Segments, self.Rows = [object()], [object()]
+
+    @property
+    def BeamMU(self):
+        return self._mu
+
+    @BeamMU.setter
+    def BeamMU(self, value):
+        self._mu = value + 1  # accepts, but stores another value
+
+    @property
+    def SnoutPosition(self):
+        return 40.0  # no setter: AttributeError "can't set attribute"
+
+    @property
+    def Positions(self):
+        return self._positions
+
+    @Positions.setter
+    def Positions(self, value):
+        if not isinstance(value[0], dict):
+            raise TypeError("expected dictionaries")
+        self._positions = [SimpleNamespace(**p) for p in value]
+
+
+class NonSequence:
+    def __iter__(self):
+        raise TypeError("iteration over non-sequence")
+
+
+class SettersTests(unittest.TestCase):
+    def test_values_of_raystation_objects_are_written_back_or_skipped(self):
+        self.assertEqual(probe.writable_form([RsPoint(x=1.0, y=2.0)]), [{"x": 1.0, "y": 2.0}])
+        self.assertEqual(probe.writable_form(RsPoint(x=1.0, y=2.0, z=3.0)), {"x": 1.0, "y": 2.0, "z": 3.0})
+        for value in (NonSequence(), RsPoint(MachineName="G1")):
+            with self.assertRaises(TypeError):
+                probe.writable_form(value)
+        self.assertTrue(probe.READ_ONLY.search("InvalidOperationException: Member BeamMU cannot be mutated directly."))
+
+    def test_each_help_property_is_written_back_and_classified(self):
+        paths = {"Beam": "BeamSet.Beams[0]", "Plan": "Plan", "MachineDB": "MachineDB"}
+        machine_db = SimpleNamespace(__doc__=" |    Name (get/set)", Name="db")
+        results = probe.probe_setters({"BeamSet": SimpleNamespace(Beams=[FakeBeam()]), "MachineDB": machine_db},
+                                      paths=paths)
+        got = {(r["path"], r["name"]): (r["help_access"], r["result"]) for r in results}
+        self.assertEqual(got, {
+            ("BeamSet.Beams[0]", "BeamMU"): ("get", "changed"),
+            ("BeamSet.Beams[0]", "Name"): ("get/set", "settable"),
+            ("BeamSet.Beams[0]", "SnoutPosition"): ("get", "read-only"),
+            ("BeamSet.Beams[0]", "Positions"): ("get", "settable"),  # x/y objects are written back as dicts
+            ("BeamSet.Beams[0]", "Rows"): ("get", "skipped"),
+            ("Plan", None): (None, "unreachable"),
+        })  # the databases are never written, nor object/collection items
+        self.assertNotIn("40.0", json.dumps(results))  # values are never recorded
+
+    def test_a_run_with_setters_writes_last_and_says_so(self):
+        session = Session.from_fixture(OBSERVED)
+        with session.activate():
+            roots, records = observed_roots()
+            result = probe.run(roots, setters=True, root_records=records)
+        self.assertTrue(result["setters_enabled"])
+        self.assertTrue(result["setters"])
+        self.assertTrue(any(line.startswith("setters: ") for line in result["summary"]))
+        self.assertEqual(result["roots"]["ui"], {"error": "ValueError: Unknown RS context: ui"})
 
 
 if __name__ == "__main__":

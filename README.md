@@ -121,7 +121,7 @@ uv run python tools/rs_api_access.py audit scripts/rs_machine_override.py
 uv run python tools/rs_api_access.py members      # the property access table
 ```
 
-`audit` lists every property a script sets and every API call it makes. It flags properties RS refuses to set (`!!`), and keywords the help does not list or argument combinations RS refused (`??`). Resolve every `!!` and read every `??` before you run a script that sets members or passes new arguments in RS. `audit` reads `rs_api/observed_access.json`, which comes from `tools/probe_rs_setters.py` (below). Record each new RS observation in that tool's `OBSERVED`/`OBSERVED_CALLS`.
+`audit` lists every property a script sets and every API call it makes. It flags properties RS refuses to set (`!!`), and keywords the help does not list or argument combinations RS refused (`??`). Resolve every `!!` and read every `??` before you run a script that sets members or passes new arguments in RS. `audit` reads `rs_api/observed_access.json`: a `tools/probe_raystation.py` result run with `SETTERS = True` (below). Record each new RS observation in that tool's `OBSERVED`/`OBSERVED_CALLS`.
 
 `tools/audit_public_script.py` inventories the attribute calls of a script without importing or running it. It is a triage tool, not a type checker.
 
@@ -153,20 +153,19 @@ Run these inside RS on a **test patient**. Unless stated otherwise they are read
 | --- | --- |
 | `tools/export_rs_api.py` | Exports RS API metadata without calling planning or dose methods. Standard library only. Select it in RS to choose an output folder, or run `main([...])` from an RS console. See [RS export instructions](docs/API_EXPORT.md) |
 | `tools/probe_raystation.py` | One script, one result file `rs_probe_<date>_<time>.json` (details below) |
-| `tools/probe_rs_setters.py` | Learns which properties a script can set; copy its `.json` to `rs_api/observed_access.json` for `audit` |
-| `tools/probe_ambiguous.py` | Answers the questions the emulator still guesses at (missing-member exceptions, prescription names, ...) |
-| `tools/probe_layer_copy.py` | Compares a converted plan with its source, layer by layer |
-| `tools/probe_batch_failures.py` | With a beam set on a deprecated machine selected: each commissioned ion machine's range shifters, snouts and spot tunes, the values the beams use, and `CreatePBSIonBeam`'s help |
 
-**`probe_raystation.py`** runs with a PBS plan selected. Without `VALIDATE` it sets, calls and saves nothing. It records, in sections, writing the file after every section so a run that RS ends keeps what was read:
+**`probe_raystation.py`** runs with a PBS plan selected. Without `VALIDATE` and `SETTERS` it sets and saves nothing and calls only read-only commands (`QUERIES`). It records, in sections, writing the file after every section so a run that RS ends keeps what was read:
 - **objects**: each object's help and `dir()` names, the contract properties read once (patient and free-text values redacted), and the commands looked up but not called (help arguments and `Returns:`, Python signature, .NET reflection signature when reachable);
 - **devices**: every beam of the case's plans with its `RangeShifterId` and its first layer's `LeafPositions`;
 - **bridge**: each object's members with their access as RS's scripting service reports them (`GetMembers`), and where that disagrees with the help;
 - **hints**: .NET reflection over the bridge assemblies, their file versions (the RS build), documentation files, and the installation's file names and Python packages;
 - **sources**: the `connect` sources and the installed `raystation.v2025` package;
-- **census**: every type of object reachable from the roots and the case's machines, bounded by `MAX_CENSUS_OBJECTS`/`MAX_CENSUS_SECONDS`. Open a test case with as many kinds of data as possible, since only data that exists is met.
+- **roots** and **connect**: which `get_current` names answer (`ui` and a made-up name too), and every member of the `connect` module with its signature and documentation;
+- **behaviour**: how the scripting bridge acts: the error for a missing member and `hasattr`, collection indexing (number, negative, by name, past the end), `in`, identity, `str`/`repr`;
+- **queries**: the read-only commands of `QUERIES` (machine, imaging system, site and template lists, plan and beam set info, dose grid, isocenter data, ROI geometry and dose statistics), called with fixed or derived arguments: the shape of what they return, with values only for machine, site and template data; `MachineFeasibilityTest` of the current beam set on every commissioned machine;
+- **census**: every type of object reachable from the roots, every commissioned machine and the objects the queries returned, with the type (never the value) of each property, bounded by `MAX_CENSUS_OBJECTS`/`MAX_CENSUS_SECONDS`; `CENSUS_UI = True` also walks `get_current("ui")`. Open a test case with as many kinds of data as possible, since only data that exists is met.
 
-`VALIDATE = True` also calls each command with one made-up keyword so that RS's argument check answers. It stops at the first call that runs and never calls save, export, import, load or close. `tools/export_rs_api.py --from-probe <file> --output <dir>` turns a probe result into the usual API export, so the exporter need not run in RS.
+`SETTERS = True` writes every property of the open objects back with its own value and records which ones a script can set (values are never recorded); copy the result to `rs_api/observed_access.json` for `audit`. `VALIDATE = True` also calls each command with one made-up keyword so that RS's argument check answers. It stops at the first call that runs and never calls save, export, import, load or close. `tools/export_rs_api.py --from-probe <file> --output <dir>` turns a probe result into the usual API export, so the exporter need not run in RS.
 
 **Regenerating the contracts** from the local captures:
 
@@ -181,7 +180,7 @@ uv run python tools/build_v2025_hints.py rs_api/probes/rs_probe_20261127_190437.
 ## Tests and lint
 
 ```bash
-uv run python -m unittest discover -s tests                    # 126 tests
+uv run python -m unittest discover -s tests                    # 133 tests
 xvfb-run -a uv run python -m unittest discover -s tests       # including the Tk window tests (Linux)
 uv run --with ruff ruff check src tools tests scripts         # line length 120, set in pyproject.toml
 ```
