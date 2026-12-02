@@ -3,11 +3,14 @@
 ## Data flow
 ```text
 RayStation (test patient)
-  tools/export_rs_api.py, tools/probe_*.py      run inside RS; read-only unless stated
+  tools/probe_raystation.py   the one RS probe: one rs_probe_<date>_<time>.json; read-only unless
+                              SETTERS / VALIDATE (writes on a test patient, never saved)
+  tools/export_rs_api.py      the metadata exporter (its export can also be built from a probe file: --from-probe)
         |
   rs_api/            raw captures, probe results, RS logs (local, ignored; may hold patient labels)
         |
-  tools/build_rs_contracts.py, tools/build_v2025_hints.py
+  tools/build_rs_contracts.py (--census probe files), tools/build_v2025_hints.py (probe sources)
+  tools/rs_api_access.py audit (setter records of a SETTERS probe run: rs_api/observed_access.json)
         |
   src/rs_emulator/data/contracts.json, v2025_hints.json   metadata only, tracked
         |
@@ -28,7 +31,7 @@ RayStation (test patient)
 
 ## Folders
 - `scripts/`: clinical RS scripts (single files, deployable to RS as is); tested by `tests/`.
-- `tools/`: local build/audit tools (`build_*`, `rs_api_access.py audit`) and scripts run in RS (`export_rs_api.py`, `probe_*.py`).
+- `tools/`: local build/audit tools (`build_*`, `rs_api_access.py audit`) and scripts run in RS: `probe_raystation.py`, the only probe (help, items, commands, connect, bridge behaviour, read-only queries, census of every reachable type; opt-in setters and argument validation), and `export_rs_api.py`.
 - `tests/`: unittest suite for the emulator, tools and clinical scripts.
 - `fixtures/`, `examples/`: synthetic and observed test data; example scripts.
 - `references/public_raystation/`: MIT-licensed public RS scripts used as compatibility cases.
