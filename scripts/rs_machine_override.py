@@ -84,9 +84,7 @@ ROI geometries; the new plan is made on that copy. After the copy check, when
 voxel size of its source's dose grid and its final dose is computed with
 DOSE_ALGORITHM.
 
-The block between the ">>> shared" and "<<< shared" lines is copied verbatim
-into rs_4ddd_batch.py, which must stay one file; tests/test_4ddd_batch.py fails
-when the two copies differ. Edit RANGE_SHIFTERS / MACHINE_SNOUTS there in both files.
+Per-machine settings: RANGE_SHIFTERS / MACHINE_SNOUTS.
 
 Verbose mode: set RSMO_VERBOSE=1 or pass --verbose to print each step to stderr.
 """
@@ -99,7 +97,7 @@ import threading
 import time
 import traceback
 
-DOSE_ALGORITHM = "IonMonteCarlo"  # as rs_4ddd_batch.py
+DOSE_ALGORITHM = "IonMonteCarlo"
 CT_EXPORT_MISSING = ("The CT copy exports the CT to %s, but this RayStation session cannot reach %s, the C: drive "
                      "of the PC you connect from (client drive). Connect from a PC whose C: drive is shared with "
                      "the session and convert again, or untick \"Compute the final dose\" to make the plan on the "
@@ -113,7 +111,7 @@ def log(message):
         print("[machine override %6.1fs] %s" % (time.time() - T0, message), file=sys.stderr)
 
 
-# >>> shared machine override (identical in rs_machine_override.py and rs_4ddd_batch.py)
+# >>> machine override
 TREATMENT_TECHNIQUES = {"PencilBeamScanning": "ProtonPencilBeamScanning"}  # DeliveryTechnique -> AddNewBeamSet value
 # Per machine type (the tag in its name, matched like corpus/RS_scripts_ex/CHART_QA_2026.py: "G2" in name), its
 # range shifter NAME and snouts (tools/probe_batch_failures.py, 2026-11-25: CreatePBSIonBeam(RangeShifter=...)
@@ -816,7 +814,7 @@ def copy_examinations(patient, case, copies, patient_db, clinic_db):
     return names
 
 
-# <<< shared machine override
+# <<< machine override
 
 
 # ----------------------------------------------------------------------------- standalone script
@@ -914,7 +912,7 @@ def copy_jobs(rows, plan_names, selected, day):
 
 def compute_final_dose(plan, sources, progress=None):
     """Give each beam set of plan the voxel size of its source beam set's dose grid and compute its dose
-    with DOSE_ALGORITHM, as rs_4ddd_batch.py does for its phase plans."""
+    with DOSE_ALGORITHM."""
     for copy_set, source in zip(plan.BeamSets, sources):
         if progress:
             progress("%s: computing the dose (%s)" % (copy_set.DicomPlanLabel, DOSE_ALGORITHM), 0, 0)

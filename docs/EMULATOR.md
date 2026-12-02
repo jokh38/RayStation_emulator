@@ -114,7 +114,7 @@ All RS method calls use keyword arguments; a positional one raises `TypeError("M
 
 ## Synthetic fixture and numerical conventions
 
-`fixtures/observed/g1_ls_4dct.json` models what RayStation showed in 2026-11 (README beside it): G1_LS on an older version, G2, a CT on an old conversion table, a 4DCT group and line-scanning layers; `tests/test_emulator_observations.py` runs the machine override and the 4DDD batch on it up to the dose computation.
+`fixtures/observed/g1_ls_4dct.json` models what RayStation showed in 2026-11 (README beside it): G1_LS on an older version, G2, a CT on an old conversion table, a 4DCT group and line-scanning layers; `tests/test_emulator_observations.py` runs the machine override on it up to the dose computation.
 
 The default fixture is `fixtures/synthetic/small_case.json`. It contains a synthetic patient, one examination, one plan/beam set, one beam/layer, two ROIs and an isocenter POI. Both ROIs occupy the whole default grid. Modify the JSON to specify different names, fraction count, POIs, masks, or dose values. Unknown top-level fields are rejected.
 

@@ -1,13 +1,11 @@
 """The emulator against what RayStation showed (2026-11-23/24), and the clinic's scripts run on it without fakes."""
-import math
 import os
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
-import test_4ddd_batch as T
+import test_machine_override as T
 
 from rs_emulator import InvalidOperationException, Session, UnsupportedAPIError
 from rs_emulator.core import set_progress
@@ -15,7 +13,7 @@ from rs_emulator.core import set_progress
 ROOT = Path(__file__).resolve().parents[1]
 OBSERVED = ROOT / "fixtures" / "observed" / "g1_ls_4dct.json"
 CURRENT_CT = {"name": "CT 2024", "commissioning_time": "2024-05-01 00:00:00"}  # the fixture's CTs are on 2019's
-M, B = T.M, T.B
+M = T.M
 
 
 def new_beam(beam_set, name="New"):
@@ -151,7 +149,7 @@ class RecordTests(unittest.TestCase):
             self.assertEqual(layer.Spots.Positions[0].x, 99.0)
             left, right = layer.LeafPositions  # G1_LS has an MLC: 46 leaves, all retracted (probe 2026-11-27 18:29)
             self.assertEqual((len(left), float(left.min()), float(right.max())), (46, -9.4999, 9.4999))
-            self.assertFalse(B.uses_aperture(bs.Beams[0]))  # the CHART_QA check: first leaf beyond -9 cm
+            self.assertFalse(M.uses_aperture(bs.Beams[0]))  # the CHART_QA check: first leaf beyond -9 cm
             plan = session.current["Case"].AddNewPlan(PlanName="G2 plan", ExaminationName=bs.GetPlanningExamination().Name)
             g2 = plan.AddNewBeamSet(Name="G2", ExaminationName=bs.GetPlanningExamination().Name, MachineName="G2",
                                     Modality="Protons", TreatmentTechnique="LineScanning",
@@ -257,217 +255,6 @@ class OverrideOnEmulatorTests(unittest.TestCase):
         self.assertEqual(notes, ["CT Treatment-250430 copied to Treatment-250430-copied with imaging system CT 2024"])
 
 
-class BatchOnEmulatorTests(unittest.TestCase):
-    """rs_4ddd_batch.py's Prep and computing steps on the observed fixture, up to the dose computation."""
-
-    def test_prep_and_phase_plans(self):
-        session = Session.from_fixture(OBSERVED)
-        with session.activate(), tempfile.TemporaryDirectory() as drive:
-            patient, case, plan, bs = (session.current[k] for k in ("Patient", "Case", "Plan", "BeamSet"))
-            with patch("sys.stderr"):
-                info = B.describe_patient("P", patient)
-            selection = B.complete_selection(info, {})
-            self.assertEqual((selection["ExamGroupName"], selection["MachineOverride"], selection["CTTable"]),
-                             ("4DCT 250430", "G1_LS", "CT 2024"))
-            self.assertEqual(B.ct_text(info, selection), "10 of 10 phases: CT 2024 (deprecated version)")
-            self.assertEqual(B.selection_problem(info, selection), "")
-            phases = [item.Examination.Name for item in case.ExaminationGroups[0].Items]
-            spot_phases, beams, max_speed = B.sort_spots(bs, 1000.0, 0, "G1_LS")  # long period: all in phase 00
-            empty, _ = B.check_phases(beams, spot_phases, max_speed, phases)
-            self.assertEqual(empty, ["%s: %s" % (name, bs.Beams[0].Name) for name in phases[1:]])
-            with patch.object(B, "CT_EXPORT_ROOT", os.path.join(drive, "RS CT backup")):
-                copies = B.copy_phase_cts(patient, case, phases, "CT 2024")
-            self.assertEqual(copies[:2], ["00-250430-copied", "10-250430-copied"])
-            self.assertEqual(B.dir_group(case, "Treatment-250430", copies, True), "4DD_HDR_copied")
-            ref, notes = B.create_phase_plans(case, plan, bs, "4DDD", copies, "G1_LS")
-            self.assertEqual(ref, "Treatment-250430")
-            self.assertIn("spot spacing differs in 2 of 2 layers", notes[0])  # scripted layers get spacing 0
-            phase_plans = [case.TreatmentPlans[B.phase_plan_name("4DDD", name)] for name in copies]
-            run = SimpleNamespace(set_detail=lambda detail: None, log=lambda message: None)
-            B.keep_spots_all_phases(phase_plans, copies, spot_phases, [[l[3] for l in ls] for _, _, ls in beams], run)
-            kept = [sum(len(s.Spots.Positions) for s in p.BeamSets[0].Beams[0].Segments) for p in phase_plans]
-            self.assertEqual(kept, [sum(len(s.Spots.Positions) for s in bs.Beams[0].Segments)] + [0] * 9)
-            with self.assertRaises(UnsupportedAPIError):
-                B.compute_phase_doses(phase_plans, run, 0.01)
-
-
-class PhaseRebuildTests(unittest.TestCase):
-    """Phase plans rebuilt with gap fillers (rs_4ddd_batch.rebuild_phase_plans) where spot removal leaves gaps."""
-
-    def test_rebuilt_phase_plans_keep_each_spot_and_fill_the_gaps(self):
-        import json
-        config = json.loads(OBSERVED.read_text(encoding="utf-8"))
-        config["machine_commissioning_time"] = "2024-01-01 00:00:00"  # the beam set on the current G1_LS
-        session = Session.from_dict(config)
-        with session.activate():
-            case, plan, bs = (session.current[k] for k in ("Case", "Plan", "BeamSet"))
-            bs.AddRoiPrescriptionDoseReference(RoiName="PTV", DoseValue=6000, DoseVolume=95)
-            spot_phases, beams, _ = B.sort_spots(bs, 1.0, 0)  # a 1 s period splits layer 1 in phases 00 and 50
-            phases = ["00-250430", "50-250430"]
-            self.assertEqual(B.split_phases(beams, spot_phases, phases), phases)
-            self.assertEqual(B.split_phases(beams, spot_phases, ["10-250430"]), [])
-            B.create_phase_plans(case, plan, bs, "R", phases, "", None, False)
-            self.assertEqual([p.Name for p in case.TreatmentPlans], ["SyntheticPlan", "R"])  # no alternative plans
-            lines = []
-            run = SimpleNamespace(set_detail=lambda detail: None, log=lines.append)
-            rebuilt = B.rebuild_phase_plans(case, plan, bs, "R", phases, spot_phases, beams, "G1_LS", run)
-            # the batch's way on the same phases, to compare
-            B.create_phase_plans(case, plan, bs, "S", phases)
-            removed = [case.TreatmentPlans[B.phase_plan_name("S", name)] for name in phases]
-            B.keep_spots_all_phases(removed, phases, spot_phases, [[l[3] for l in ls] for _, _, ls in beams], run)
-        # each layer's fillers at 1.05 x its own source layer's fewest MU per cm (fill_layers), by energy
-        fewest = {energy: B.lowest_line_weight(mu, weights, range(len(weights)), points)
-                  for _, mu, layers in beams for energy, _, weights, points in layers}
-        self.assertEqual([p.Name for p in rebuilt], ["R_00-250430", "R_50-250430"])
-        for phase_plan, other, exam in zip(rebuilt, removed, phases):
-            copy_set, source = phase_plan.BeamSets[0], other.BeamSets[0]
-            self.assertEqual(copy_set.GetPlanningExamination().Name, exam)
-            self.assertEqual(copy_set.DicomPlanLabel, bs.DicomPlanLabel)
-            self.assertEqual(len(copy_set.Prescription.PrescriptionDoseReferences), 1)  # the prescription copied
-            for beam, removed_beam in zip(copy_set.Beams, source.Beams):
-                self.assertEqual(len(beam.Segments), len(removed_beam.Segments))
-                for layer, removed_layer in zip(beam.Segments, removed_beam.Segments):
-                    mu = [beam.BeamMU * w for w in layer.Spots.Weights]
-                    mu_removed = [removed_beam.BeamMU * w for w in removed_layer.Spots.Weights]
-                    points = [(q.x, q.y) for q in layer.Spots.Positions]
-                    per_cm = [m / math.hypot(b[0] - a[0], b[1] - a[1]) for a, b, m in zip(points, points[1:], mu[1:])]
-                    low = fewest[layer.NominalEnergy]
-                    self.assertGreaterEqual(min(per_cm), low * 0.999)  # no segment below its source layer's fewest
-                    fillers = len(mu) - len(mu_removed)
-                    self.assertGreater(fillers, 0)
-                    # every other spot keeps the MU RemoveSpots leaves it: only the fillers' MU is new
-                    added = [m for m in mu if not any(abs(m - r) < 1e-9 for r in mu_removed)]
-                    self.assertEqual(len(added), fillers)
-                    filler_per_cm = [c for c, m in zip(per_cm, mu[1:]) if m in added]
-                    self.assertEqual(len(filler_per_cm), fillers)
-                    self.assertTrue(all(abs(c / (1.05 * low) - 1) < 1e-3 for c in filler_per_cm), filler_per_cm)
-                    self.assertAlmostEqual(sum(mu) - sum(added), sum(mu_removed), places=6)
-        self.assertRegex(lines[0], r"^00-250430: rebuilt, 2 gap fillers adding [0-9.]+ MU at 1\.05 x each layer's fewest MU "
-                                   r"per cm$")
-
-
-class SinglePatientScriptTests(unittest.TestCase):
-    """scripts/4DDD.py, the clinical single-patient script with the gap filler revision (2026-11-26)."""
-
-    @staticmethod
-    def config(period_layers=True):
-        import json
-        config = json.loads(OBSERVED.read_text(encoding="utf-8"))
-        config["machine_commissioning_time"] = "2024-01-01 00:00:00"  # the beam set on the current G1_LS
-        config["rois"] += [{"name": n, "type": "Support", "mask": "all"} for n in ("Inside Table", "Table Shell")]
-        if period_layers:  # 12 layers of 10 lines of 10 spots: with a 0.2 s period every phase keeps layers with gaps
-            config["layers"] = [{"energy": 150.0 - k, "spacing": 0.4, "weights": [0.0] + [1.0 / 99 / 12] * 99,
-                                 "positions": [[0.4 * (i % 10 if (i // 10) % 2 == 0 else 9 - i % 10), -0.4 * (i // 10)]
-                                               for i in range(100)]} for k in range(12)]
-        return config
-
-    @staticmethod
-    def app(script, period):
-        app = object.__new__(script.GUIProgram)  # without its window
-        values = {"var_new_name": "4DDD", "var_period": period, "var_start_phase": "00",
-                  "var_plan_name": "SyntheticPlan", "var_4DCT_name": "4DCT 250430"}
-        for name, value in values.items():
-            setattr(app, name, SimpleNamespace(get=lambda value=value: value))
-        app.status_text = SimpleNamespace(config=lambda **kw: None)
-        app.orig_exam_name, app.s4DGlist, app.list_mcPN = [], [], []
-        return app
-
-    def test_the_copied_functions_are_the_batch_s(self):
-        import inspect
-        script = T.load_script("4DDD")
-        for name in ("spots_to_remove", "fix_line_start", "kept_layer", "lowest_line_weight", "with_gap_fill",
-                     "fill_layers", "layer_weights", "adjust_line_segments", "evaluation_doses_on",
-                     # the Monte Carlo uncertainty, the CT copy and the registration group (2026-12-01)
-                     "optional", "registers_phases", "dir_group", "register_phases", "ct_imaging_systems",
-                     "imaging_problem", "proposed_imaging_system", "copied_name", "remove_made_root",
-                     "copy_examinations", "copy_phase_cts", "mc_uncertainty", "compute_dose"):
-            mine, batch = inspect.getsource(getattr(script, name)), inspect.getsource(getattr(B, name))
-            if name == "evaluation_doses_on":  # the script's has a docstring
-                mine = mine.replace('    """The evaluation doses on exam_name (rs_4ddd_batch.py), [] when none."""\n', "")
-            self.assertEqual(mine, batch, name)
-        for name in ("FILL_MARGIN", "LINE_SEGMENT_TOLERANCE", "TREATMENT_TECHNIQUES", "CT_COPY_SUFFIX", "CT_COPY_ID",
-                     "CT_EXPORT_ROOT", "DEFAULT_CT_TABLE", "DOSE_ALGORITHM", "DIR_GROUP", "DIR_SETTINGS"):
-            self.assertEqual(getattr(script, name), getattr(B, name), name)
-
-    def test_layers_with_gaps_rebuild_the_phase_plans(self):
-        script = T.load_script("4DDD")
-        session = Session.from_dict(dict(self.config(), examination_imaging_system=CURRENT_CT))
-        with session.activate(), patch("builtins.print"):
-            script.case = session.current["Case"]
-            app = self.app(script, "0.2")
-            app.create_plan_copy_beamset()
-            case = script.case
-            plans = {p.Name: p for p in case.TreatmentPlans}
-            phases = ["%02d-250430" % (10 * k) for k in range(10)]
-            self.assertEqual(app.gaps, phases)
-            self.assertEqual(sorted(plans), sorted(["SyntheticPlan", "4DDD"] + ["D_" + n for n in phases]))
-            self.assertEqual([case.TreatmentPlans[i].Name for i in app.list_mcPN], ["D_" + n for n in phases])
-            mu_source = {}
-            for layer in plans["SyntheticPlan"].BeamSets[0].Beams[0].Segments:
-                for q, w in zip(layer.Spots.Positions, layer.Spots.Weights):
-                    mu_source[(layer.NominalEnergy, round(q.x, 2), round(q.y, 2))] = 120.0 * w
-            lowest = 120.0 / 99 / 12 / 0.4  # the source's MU per cm on every segment
-            for name in phases:
-                beam_set = plans["D_" + name].BeamSets[0]
-                self.assertEqual(beam_set.GetPlanningExamination().Name, name)
-                beam = beam_set.Beams[0]
-                fillers = 0
-                for layer in beam.Segments:
-                    points = [(q.x, q.y) for q in layer.Spots.Positions]
-                    mu = [beam.BeamMU * w for w in layer.Spots.Weights]
-                    for a, b, m in zip(points, points[1:], mu[1:]):
-                        per_cm = m / math.hypot(b[0] - a[0], b[1] - a[1])
-                        source_mu = mu_source.get((layer.NominalEnergy, round(b[0], 2), round(b[1], 2)))
-                        if source_mu is not None and abs(m - source_mu) < 1e-9:  # a kept spot: the source's MU
-                            self.assertAlmostEqual(per_cm / lowest, 1.0, delta=0.002)  # on its own segment
-                        else:  # a filler: the segment crossing the gap at 1.05 x the source's fewest
-                            fillers += 1
-                            self.assertAlmostEqual(per_cm / (1.05 * lowest), 1.0, delta=0.002)
-                self.assertGreater(fillers, 0)
-
-    def test_checks_stop_before_anything_is_made(self):
-        script = T.load_script("4DDD")
-        for config, period, message in ((self.config(), "1000", "No layer left in phase 10-250430: 1G045"),
-                                        (self.config(), "0.2", "Plans 4DDD exist already")):
-            session = Session.from_dict(config)
-            with session.activate(), patch("builtins.print"):
-                script.case = case = session.current["Case"]
-                if message.startswith("Plans"):
-                    case.AddNewPlan(PlanName="4DDD", ExaminationName="Treatment-250430")
-                before = [p.Name for p in case.TreatmentPlans], [e.Name for e in case.Examinations]
-                with self.assertRaisesRegex(ValueError, message):
-                    self.app(script, period).create_plan_copy_beamset()
-                # nothing made, and the phase CTs (on an old conversion table here) not copied
-                self.assertEqual(([p.Name for p in case.TreatmentPlans], [e.Name for e in case.Examinations]), before)
-
-    def test_the_old_plan_s_phase_plans_get_an_uncertainty_and_copied_cts(self):
-        """The 2018 1st-Lung plan (e1.txt, 2026-12-01): no Monte Carlo statistical uncertainty and phase CTs on an
-        old conversion table; RayStation refused D_00's dose ("Statistical uncertainty must be set")."""
-        script = T.load_script("4DDD")
-        session = Session.from_dict(dict(self.config(), mc_uncertainty=None))  # CTs on 2019's CT 2024
-        phases = ["%02d-250430" % (10 * k) for k in range(10)]
-        with session.activate(), patch("builtins.print"), tempfile.TemporaryDirectory() as drive, \
-                patch.object(script, "CT_EXPORT_ROOT", os.path.join(drive, "RS CT backup")):
-            script.case = case = session.current["Case"]
-            app = self.app(script, "0.2")
-            app.create_plan_copy_beamset()
-            self.assertEqual(app.s4DGlist, [e + "-copied" for e in phases])
-            self.assertEqual([case.TreatmentPlans[i].Name for i in app.list_mcPN], ["D_%s-copied" % e for e in phases])
-            self.assertEqual(app.uncertainty, 0.01)  # the site's maximum
-            self.assertEqual(os.listdir(drive), [])  # the export folder was made and removed
-            # the emulator's refusals of a missing uncertainty or CT table come before this one (_refuse_ComputeDose)
-            with self.assertRaisesRegex(UnsupportedAPIError, "ComputeDose is cataloged but not implemented"):
-                app.compute_beamsets_on_CTs()
-            beam_set = case.TreatmentPlans["D_00-250430-copied"].BeamSets[0]
-            self.assertEqual(beam_set.GetPlanningExamination().Name, "00-250430-copied")
-            self.assertEqual(beam_set.AccurateDoseAlgorithm.MCStatisticalUncertaintyForFinalDose, 0.01)
-            # without the uncertainty, the dose is refused as RayStation refused it
-            other = case.TreatmentPlans["D_10-250430-copied"].BeamSets[0]
-            with self.assertRaisesRegex(Exception, "Statistical uncertainty must be set"):
-                other.ComputeDose(ComputeBeamDoses=True, DoseAlgorithm="IonMonteCarlo", ForceRecompute=True,
-                                  RunEntryValidation=True)
-
-
 class ProbeTests(unittest.TestCase):
     def test_the_ambiguity_probe_reports_every_question(self):
         import importlib.util
@@ -538,14 +325,12 @@ class ProbeTests(unittest.TestCase):
         self.assertNotIn("Synthetic^Patient", report)  # no patient names or IDs
         self.assertNotIn("SYNTHETIC-001", report)
 
-    def test_the_line_weight_probe_copies_the_batch(self):
+    def test_the_line_weight_probe_copies_the_override(self):
         import inspect
         probe = self.line_weight_probe()
-        for name in ("layer_dose_rate", "phase_sort_beam", "spots_to_remove", "fix_line_start", "kept_layer",
-                     "adjust_line_segments"):
-            self.assertEqual(inspect.getsource(getattr(probe, name)), inspect.getsource(getattr(B, name)), name)
-        for name in ("N_PHASES", "DR_MIN_LIMIT", "LAYER_SWITCHING_TIME", "LINE_SEGMENT_TOLERANCE", "TREATMENT_TECHNIQUES"):
-            self.assertEqual(getattr(probe, name), getattr(B, name), name)
+        self.assertEqual(inspect.getsource(probe.adjust_line_segments), inspect.getsource(M.adjust_line_segments))
+        for name in ("LINE_SEGMENT_TOLERANCE", "TREATMENT_TECHNIQUES"):
+            self.assertEqual(getattr(probe, name), getattr(M, name), name)
 
     def phase_rebuild_probe(self):
         import importlib.util
@@ -610,19 +395,14 @@ class ProbeTests(unittest.TestCase):
                          "10 %: 100, of them |B-A| > 2 %: 1.00 %, > 5 %: 0.00 %; integral B/A 1.00030")
         self.assertEqual(probe.dose_difference(a, b[:3]), "grids differ ((4, 5, 5), (3, 5, 5))")
 
-    def test_the_phase_rebuild_probe_copies_the_batch_and_the_line_weight_probe(self):
+    def test_the_phase_rebuild_probe_copies_the_override_and_the_line_weight_probe(self):
         import inspect
         probe, weights = self.phase_rebuild_probe(), self.line_weight_probe()
-        for name in ("layer_dose_rate", "phase_sort_beam", "spots_to_remove", "fix_line_start", "kept_layer",
-                     "keep_phase_spots", "adjust_line_segments"):
-            self.assertEqual(inspect.getsource(getattr(probe, name)), inspect.getsource(getattr(B, name)), name)
-        self.assertEqual(inspect.getsource(probe.with_gap_fill).split('"""')[2],
-                         inspect.getsource(B.with_gap_fill).split('"""')[2])  # the same code (docstrings differ)
+        self.assertEqual(inspect.getsource(probe.adjust_line_segments), inspect.getsource(M.adjust_line_segments))
         for name in ("segments", "extremes", "chained"):
             self.assertEqual(inspect.getsource(getattr(probe, name)), inspect.getsource(getattr(weights, name)), name)
-        for name in ("N_PHASES", "DR_MIN_LIMIT", "LAYER_SWITCHING_TIME", "DOSE_ALGORITHM", "DOSE_GRID_VOXEL",
-                     "LINE_SEGMENT_TOLERANCE", "TREATMENT_TECHNIQUES"):
-            self.assertEqual(getattr(probe, name), getattr(B, name), name)
+        for name in ("DOSE_ALGORITHM", "LINE_SEGMENT_TOLERANCE", "TREATMENT_TECHNIQUES"):
+            self.assertEqual(getattr(probe, name), getattr(M, name), name)
 
 
 if __name__ == "__main__":

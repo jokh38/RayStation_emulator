@@ -3,7 +3,7 @@
 ## Purpose
 A local development environment for RayStation (RS) Python scripts: write a script, check its API use against what the installed RS build exposes, run it against stateful synthetic objects, test it without RS, and collect evidence before running it in the clinical RS.
 
-The same repository holds the clinical scripts developed with it (`scripts/`: 4D dynamic dose batch, 4DDD over every starting phase, deprecated-machine override, CT number replacement, non-HU CBCT import, per-layer spot extent table).
+The same repository holds the clinical script developed with it (`scripts/rs_machine_override.py`: deprecated-machine override).
 
 ## Success criteria
 - **Workflow coverage:** any new script, including ones absent from the local corpus, goes through the same author → check → run → test → validate-in-RS path. An unsupported API call fails with a specific error and a way to extend the emulator.

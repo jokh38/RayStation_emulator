@@ -7,7 +7,7 @@ RayStation(RS) Python 스크립트를 임상 RS에서 실행하기 전에 내 �
 - **`rs_emulator`**: RS 스크립팅 API를 상태(state)까지 흉내 내는 오프라인 에뮬레이터. 스크립트는 평소의 `from connect import ...` 를 그대로 쓰고, 합성(synthetic) 환자·플랜·빔·ROI·선량 위에서 실행됩니다.
 - **관측된 API 계약(contract)**: 실제 RS 설치본에서 수집한, RS가 실제로 노출한 메서드와 속성. 스크립트가 하는 모든 호출을 이것으로 점검합니다.
 - **RS 프로브와 API 익스포터**: RS 안에서(테스트 환자로) 실행해 API 메타데이터를 모으고, 에뮬레이터가 추측할 수밖에 없는 동작을 확인하는 스크립트.
-- 이 환경으로 개발한 **임상 스크립트**: 4D 동적 선량(4DDD) 일괄 계산, 모든 시작 위상의 4DDD와 그 평균, 단종(deprecated) 장비 변환, CT 번호 치환, 비HU CBCT 가져오기, 레이어별 스팟 범위 표.
+- 이 환경으로 개발한 **임상 스크립트**: 단종(deprecated) 장비 변환.
 
 개발은 `.python-version`에 고정된 CPython 3.8.20 하나의 uv `.venv`에서 합니다. RS의 CPython 3.8 스크립팅 환경과 맞춘 것입니다.
 
@@ -147,46 +147,6 @@ uv run python tools/rs_api_access.py members      # 속성 접근 표
 
 모든 스크립트가 RS 안에서 실행되는 단일 파일이고, 각자 창을 띄웁니다. 입력, 출력, 규칙은 각 모듈 docstring에 자세히 적혀 있습니다. 에뮬레이터는 선량 계산, 변형 정합, 선량 매핑, DICOM 내보내기를 실행하지 못하므로, 테스트는 그 호출을 둘러싼 로직을 확인합니다. RS 단계 자체는 RS에서 확인했습니다.
 
-### 4D 동적 선량 일괄 계산: `scripts/rs_4ddd_batch.py`
-
-환자 목록의 4D 동적 선량을 차례로 계산합니다. 창에는 패널이 세 개 있습니다.
-
-**Prep**은 환자를 한 열로 적은 CSV를 읽습니다([예시](scripts/4ddd_patient_list_example.csv)).
-- *Search by patient name*이 켜져 있으면(기본) 각 칸은 환자 이름이고, 꺼져 있으면 환자 ID입니다. 이름은 `HONG^GILDONG`, `Hong Gildong`, `홍길동` 어느 형태든 되고, 이름 단어는 앞자리 0이 있든 없든 맞춰집니다(`091234`로 `91234`도 찾음). *Stop*은 지금 환자까지만 검색하거나 불러오고 멈춥니다.
-- *Also search old (secondary) databases*를 켜면 기본 데이터베이스에 없는 환자를 RS IndexService로도 찾습니다. 확인을 받은 뒤, 그런 환자는 불러올 때 기본 데이터베이스로 업그레이드됩니다.
-- 표는 환자마다 한 열이고, 행은 PatientID, CaseName, PlanName, BeamSetName, ExamGroupName, Machine, MachineOverride, PlanningExam, PhaseExams, Status입니다. 열마다 케이스, 플랜, 빔셋, 4DCT 그룹을 고릅니다.
-- 불러오기 전에 모든 환자에 적용할 기본값을 정합니다.
-  - *Plan names*(`1st-lung`): 대소문자를 무시하고 이름이 정확히 같은 플랜을 고릅니다. `1st-Lung`은 맞고, `1st-lung-RF`와 `1st-lung-261125`는 아닙니다. 쉼표로 여러 이름을 주면 순서대로 시도합니다. `1st-lung, 1st-lung-RF`라고 주면 `1st-lung`이 없는 환자에서만 `1st-lung-RF`를 고릅니다. 하나도 맞지 않는 환자는 플랜을 직접 고르기 전까지 준비되지 않은 상태이고, 불러오기가 끝나면 Prep이 그런 환자 목록을 보여 줍니다.
-  - *G1 machine* / *G2 machine*(`G1_LS` / `G2`): 그 장비 유형의 단종 빔셋에 제안할 MachineOverride.
-  - *CT table*(`OCT3`): 오래된 위상 CT에 제안할 CTTable.
-- 불러오기가 끝나면 Prep은 읽은 내용을 `<환자 목록>_plan_info.csv`에 씁니다. *Load plan info*는 환자를 열지 않고 이 파일로 Prep을 채웁니다. 예를 들어 나중에 `2nd-lung`을 계산할 때 씁니다.
-- 플랜은 기관의 `1st-`, `2nd-`, ... 접두어 순서로 정렬됩니다. 00..90 위상을 모두 갖춘 4DCT 그룹만 제시됩니다. Prep은 먼저 `rs_4ddd_start_phases.py`처럼 planning CT와 같은 날 촬영한 그룹을 고릅니다(planning CT와 각 그룹 첫 위상의 `GetExaminationDateTime`, plan info CSV에도 저장). 같은 날 그룹이 없으면 아래 규칙으로 고르고, 규칙으로도 정해지지 않으면 날짜가 가장 가까운 그룹을 고릅니다. 날짜가 다르면 경고합니다. 플랜과 그룹의 연결은 스크립트 맨 위의 `ASSOCIATION_RULES` 블록에서 고칠 수 있습니다. 기본 규칙에서 계획 CT는 위상 CT 자체이거나, `00-<tag>`..`90-<tag>` 또는 `<tag>-00`..`<tag>-90` 위상의 AIP인 `Treatment-<tag>`입니다(예: `Treatment-261110`과 `261110-10`). 연결되지 않은 플랜은 직접 고른 그룹을 그대로 쓰고 경고를 표시합니다.
-- 단종된 장비 버전의 빔셋에는 *MachineOverride*가 필요합니다. 그러면 일괄 계산이 장비 변환 스크립트와 같은 방식으로 그 장비에 빔을 다시 만듭니다.
-- 빔셋은 하나씩 따로 읽습니다. wobbling 빔셋(스팟 없음), 치료 장비가 없는 빔셋, 읽다가 실패한 빔셋은 이유와 함께 사용 불가로 표시되고, 그 환자의 다른 플랜은 그대로 쓸 수 있습니다.
-- 이미 최신 장비 버전에 있는 빔셋은 *Machine* 행에 "newest version, usable"로 표시되고, plan info CSV의 `MachineState`에도 같은 내용이 기록됩니다.
-- 장비 변환 스크립트로 만든 복사본이 아니라 원래 플랜을 고르세요. 스크립트로 만든 레이어에는 위상 분류에 필요한 line spacing이 없어서 Prep이 그런 빔셋을 거부합니다.
-
-**Computing**은 완성된 CSV와 선량을 저장할 디렉터리를 받아 환자를 차례로 계산합니다.
-- 시작한 날짜로 새 플랜 `<PlanName>-<YYMMDD>`를 만듭니다(예: `1st-lung-261125`).
-- 위상 플랜 이름은 `<새 플랜>_<위상 CT>`입니다(예: `1st-lung-261125_00-250430`). 그래서 같은 환자에 나중에 `2nd-lung`을 계산해도 이름이 겹치지 않습니다.
-- 케이스에 그 플랜이 이미 있으면 "already computed"로 실패합니다. 예외적으로, 내보내기 단계에서 멈춘 실행이 그 플랜의 위상 플랜 열 개와 합산 선량을 이미 저장해 두었다면 내보내기만 다시 합니다.
-
-**Progress**는 전체 중 몇 번째 환자인지와 현재 4DDD 단계를 보여 줍니다.
-
-출력: 위상별 유효(RBE) 빔 선량과 빔셋 선량(DICOM RTDOSE), 합산 4DDD 선량(`.npy`와 격자 `.json`), 빔 선량 보고 CSV. `tests/test_4ddd_batch.py`는 CSV 처리, Prep 선택 로직, 위상 분류(원래 알고리즘과 비교), 스팟 편집, 진행 이벤트를 포함한 일괄 실행 루프를 확인합니다.
-
-`scripts/4DDD.py`는 원래의 단일 환자 4DDD 스크립트를 한 증례에서 빈틈 채우기(gap filler)를 검증하도록 고친 것입니다. 위상 재구성 함수를 일괄 계산 스크립트와 공유하며, 두 쪽이 같은지 테스트가 확인합니다. 시작 위상 스크립트와 같이, Monte Carlo 통계 불확도가 없는 위상 beam set에는 원본의 값(없으면 site 최대값)을 넣고, 오래된 변환 테이블의 위상 CT는 복사본(`<phase CT>-copied`, 다음 실행에서 재사용)에서 계산합니다. 복사할 때 새 플랜을 만들기 전에 환자를 저장합니다.
-
-### 모든 시작 위상의 4DDD: `scripts/rs_4ddd_start_phases.py`
-
-열린 증례에서 시작 위상 00..90마다 4DDD를 한 번씩 계산하고 그 평균을 만듭니다. 플랜, 4DCT 그룹, 호흡 주기, 새 플랜 이름 `<new>`는 `4DDD.py`처럼 고르며, 시작 위상은 고르지 않습니다. 플랜을 고르면 촬영 날짜(`GetExaminationDateTime`)를 비교해 4DCT 그룹도 함께 고릅니다. 00..90 위상을 갖춘 그룹 가운데 planning CT와 같은 날 찍은 그룹을, 없으면 가장 가까운 그룹을 주황색 경고와 함께 고릅니다. 어느 쪽인지는 입력란 아래 안내에 나오며, 그룹은 여전히 바꿀 수 있습니다. 무엇이든 만들기 전에 열 개 시작 위상 모두를 점검합니다. 4DCT 그룹에 00..90 위상이 있어야 하고, 플랜 이름이 이미 쓰이고 있으면 안 되며, 모든 위상에서 각 빔에 레이어가 남아야 합니다. 폐기된(deprecated) 머신 버전의 플랜도 여기서 찾습니다(RS가 그 선량을 "Machine not found in database."로 거부합니다). 이때 배치처럼 같은 종류의 머신을 제안하며(G1 -> G1_LS, G2 -> G2), 그런 머신이 없거나 빔을 그 머신에서 다시 만들 수 없으면 여기서 멈춥니다. 오래된 CT-밀도 변환표를 쓰는 위상 CT에는 배치가 제안하는 변환표(등록돼 있으면 `OCT3`)를 정합니다(RS는 변환표가 없는 CT의 선량을 "No CT to density conversion table is selected for the image set."로 거부합니다). Monte Carlo 통계 불확도가 없는 빔셋(마지막으로 pencil beam으로 계산한 플랜. RS는 "Statistical uncertainty must be set in order to compute dose"로 거부합니다)에는 사이트의 임상 이온 선량 최대값(기관 설정 1 %)을 줍니다. 둘 다 로그에 남깁니다. 또 기계의 에너지별 스캔 속도와 선량률 한계로, 플랜과 각 위상 플랜의 모든 레이어를 선량률 하나로 스캔할 수 있는지 점검하고 안 되는 레이어를 로그에 남깁니다(RS가 "line scanning speeds are smaller than machine limit"로 거부한 적이 있습니다). 그다음 다음을 만듭니다.
-- 오래된 위상 CT의 복사본(배치의 *CT copy*와 같음). 모든 위상 선량은 이 복사본에서 계산합니다. 환자를 먼저 저장하고, import마다 직전에 다시 저장하며(RS는 저장하지 않은 변경이 있으면 import를 "State must be saved."로 거부합니다), 복사가 끝나면 한 번 더 저장합니다. 다른 것은 아직 만들기 전이므로 복사본만 환자에 남습니다. 다음 실행은 이렇게 완성된 복사본(`<phase>-copied`, 현재 변환표, 원본과 정합됨)을 다시 복사하지 않고 씁니다
-- 새 플랜 `<new>`(폐기된 머신이면 `rs_machine_override.py`처럼 제안된 머신에서 빔셋을 다시 만들며, 처방과 목적함수는 복사하지 않습니다. 따라서 모든 위상 플랜이 그 머신을 씁니다)와 위상 CT의 External·테이블 ROI
-- 시작 위상마다 위상 플랜 열 개 `<new>_S<start>_<phase CT>`. *Rebuild phase plans with gap fillers*가 켜져 있으면(기본값, 배치와 수정본 `4DDD.py`와 같음) 레이어에 빈틈이 생기는 시작 위상의 위상 플랜은 빈틈 채우기로 다시 만듭니다(채움 스팟은 자기 레이어의 최저 MU/cm × 1.05). 배치에서 RS가 빈틈을 건너는 `RemoveSpots`를 line weight 한계 미만으로 거부했기 때문입니다. 그 밖에는 원래 `4DDD.py`처럼 대체 플랜에 RemoveSpots를 쓰며, 그 경우 배치의 위상 점검 결과를 로그에 남깁니다. 위상 플랜마다 만들자마자 선량을 계산하고(거부되면 위상 플랜 하나 만에 멈춥니다), 첫 시작 위상의 선량 계산이 끝나면 변형 정합 그룹을 한 번 만들거나 재사용합니다. 그다음 선량을 planning CT로 매핑하고 합 `<new>_S<start>`를 만듭니다(위상 플랜은 그 위상의 스팟만 담으므로 가중치 1)
-- `<new>_mean`: 매핑한 선량 100개를 가중치 1/10로 더한 것으로, 4DDD 열 개의 평균
-
-위상 플랜 100개와 Monte Carlo 선량 계산 100회가 들며, 4DDD 한 번의 선량 단계보다 약 열 배 오래 걸립니다. RS 스크립트로는 플랜을 지울 수 없으므로 모두 증례에 남습니다. RS 호출은 백그라운드 스레드에서 실행됩니다. 창에는 시작 위상, 단계와 위상 CT(예: *Dose computation (6/10)*), 전체 단계 수, 경과 시간, 끝난 시작 위상으로 추정한 남은 시간, 로그가 표시됩니다. `tests/test_4ddd_start_phases.py`는 복사한 함수, `4DDD.py`와 같은 위상 플랜, 가짜 증례로 실행 순서와 가중치, 진행 창을 확인합니다.
-
 ### 단종 장비 변환: `scripts/rs_machine_override.py`
 
 열려 있는 환자에서, 단종된 장비 버전의 플랜을 최신 커미셔닝 버전으로 변환합니다.
@@ -202,34 +162,6 @@ uv run python tools/rs_api_access.py members      # 속성 접근 표
 - 계획 CT가 오래된 CT-밀도 변환표를 쓰면(커미셔닝에서 빠진 영상 장치이거나 이전 버전) *CT conversion table*이 현재 변환표(`OCT3`, `DEFAULT_CT_TABLE`)를 제안합니다. 이때 CT를 복사합니다. 환자를 먼저 저장하고, CT를 DICOM으로 내보내 pydicom으로 새 UID를 붙인 뒤, ROI 형상과 함께 다시 가져옵니다. 새 플랜은 그 복사본 위에 만듭니다.
 - *Compute the final dose*가 켜져 있으면(기본) 복사본 확인 후 새 빔셋마다 원본 선량 격자 복셀 크기로 IonMonteCarlo 최종 선량을 계산합니다.
 - 상태 표시줄과 진행 막대가 만들고 있는 빔과 레이어를 보여 줍니다. 변환에 성공하면 결과 메시지를 닫을 때 스크립트가 끝납니다.
-
-### CT 번호 치환: `scripts/rs_ct_hu_remap.py`
-
-열려 있는 환자에서 CT의 복사본을 만들어 CT 번호를 바꿉니다. 표준 라이브러리만 씁니다.
-
-- CT, `old:new` CT 번호 목록, 허용 오차(선택)를 고릅니다. 기본 목록은 Lipiodol R2 디지털 팬텀용입니다: `140:122, ..., 1071:1061`.
-- 환자를 저장하고, 장비 변환 스크립트의 CT 복사와 같은 방식으로 CT를 익명화하고 새 UID를 붙여 내보냅니다. 내보낸 파일에서 old CT 번호와 같은 모든 복셀을 바꿉니다(비압축 little-endian DICOM, 16비트 픽셀, `struct`/`array`로 읽고 씀).
-- 결과는 `<CT>-HUremap` 이름으로, 항등 정합과 원본의 CT-밀도 변환표, ROI 형상을 붙여 가져옵니다. old CT 번호를 하나라도 찾지 못하면 아무것도 가져오지 않습니다.
-- `tests/test_ct_hu_remap.py`는 길이가 정해지지 않은 중첩 시퀀스를 가진 explicit/implicit VR 파일을 직접 만들어 픽셀 치환을 확인합니다.
-
-### 비HU CBCT 가져오기: `scripts/rs_cbct_import.py`
-
-HU가 아닌 값으로 내보낸 CBCT(MedCom, StationName `GANTRY_1`: Rescale Type `US`, 16비트 부호 없는 픽셀 0..18649, 조직은 약 4400)를 현재 케이스로 가져옵니다. 표준 라이브러리만 씁니다.
-
-- CBCT DICOM 파일이 있는 폴더, 커미셔닝된 CBCT 영상 장치, CT-밀도 변환표를 고릅니다. 변환표는 CBCT 값으로 된 문턱값 다섯 개(Air/Lung, Lung/Adipose, Adipose/Tissue, Tissue/Bone, Bone/Other)를 넣거나, 케이스에 있는 다른 CBCT 영상의 변환표를 복사합니다.
-- Rescale Type이 `US`인 CT 파일을 모두 임시 폴더로 복사하면서 다음과 같이 바꿉니다. 원본 파일은 바꾸지 않고, 그 밖의 파일(예: HU 계획 CT)은 건너뜁니다.
-  - 픽셀을 16으로 나눕니다(반올림, `Script_scale_LWJ.m`이 MATLAB으로 하던 것과 같음).
-  - BitsStored 12, HighBit 11, Rescale Type `HU`로 바꿉니다.
-  - SOP Instance UID를 새로 만들고, 원본 시리즈마다 새 Series Instance UID를 하나씩 붙입니다.
-  - Smallest/Largest Image Pixel Value는 지웁니다.
-  - Study, 좌표계(frame of reference), 기하 정보는 그대로 둡니다.
-- 환자를 저장한 뒤 복사본을 케이스로 가져옵니다. 파일의 Patient ID가 현재 환자와 다르면 확인을 받은 뒤에만 가져옵니다. 가져온 영상마다 CBCT 영상 장치(RayStation이 Modality를 `CBCT`로 바꿈)와 밀도 변환표를 지정합니다. 변환표를 확인하고 환자를 저장하세요.
-- 문턱값은 16으로 나눈 값 기준입니다. 2024년 샘플에서는 시야 안의 공기가 약 45..75, 조직이 약 275입니다.
-- `tests/test_cbct_import.py`는 직접 만든 explicit/implicit VR 파일로 변환을 확인하고, 가짜 객체로 RS 호출 순서를 확인합니다. MedCom 샘플로 만든 변환 결과도 pydicom으로 확인했습니다. 다만 RS 단계(`ImportDataFromPath`, 다섯 정수의 Python 리스트를 넘기는 `SetCtToDensityTableForCbctImage`)는 아직 RayStation에서 확인하지 않았으니 테스트 환자로 먼저 실행해 보세요.
-
-### 레이어별 스팟 범위: `scripts/rs_spot_extent.py`
-
-현재 빔 세트의 모든 에너지 레이어에 대해 각 방향의 가장 바깥 스팟 위치를 보여줍니다. 행은 레이어 하나(빔, 1부터 세는 레이어 번호, 공칭 에너지)이고, 열은 +x(가장 큰 x), -x(가장 작은 x), +y, -y(cm)입니다. 값은 RayStation이 저장한 스팟 좌표 그대로이며 콜리메이터 각도로 회전하지 않습니다. 읽기 전용입니다. `tests/test_spot_extent.py`가 관측 fixture로 값을 확인합니다.
 
 ## RS에서 API 정보 수집
 
@@ -270,7 +202,7 @@ uv run python tools/build_v2025_hints.py rs_api/probes/rs_probe_20261127_190437.
 ## 테스트와 린트
 
 ```bash
-uv run python -m unittest discover -s tests                    # 테스트 226개
+uv run python -m unittest discover -s tests                    # 테스트 133개
 xvfb-run -a uv run python -m unittest discover -s tests       # Tk 창 테스트 포함 (Linux)
 uv run --with ruff ruff check src tools tests scripts         # 줄 길이 120, pyproject.toml에 설정
 ```

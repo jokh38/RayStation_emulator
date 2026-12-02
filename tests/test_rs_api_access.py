@@ -100,7 +100,7 @@ class RsApiAccessTests(unittest.TestCase):
 
     @unittest.skipUnless((_ROOT / "rs_api" / "api_catalog.json").exists(), "rs_api/ is a local, untracked capture")
     def test_repository_scripts_pass_the_audit(self):
-        scripts = [str(_ROOT / "scripts" / n) for n in ("rs_machine_override.py", "rs_4ddd_batch.py")]
+        scripts = [str(_ROOT / "scripts" / "rs_machine_override.py")]
         with contextlib.redirect_stdout(io.StringIO()) as out:
             status = tool.main(["audit"] + scripts)
         self.assertEqual(status, 0, out.getvalue())
