@@ -157,9 +157,6 @@ Run these inside RS on a **test patient**. Unless stated otherwise they are read
 | `tools/probe_ambiguous.py` | Answers the questions the emulator still guesses at (missing-member exceptions, prescription names, ...) |
 | `tools/probe_layer_copy.py` | Compares a converted plan with its source, layer by layer |
 | `tools/probe_batch_failures.py` | With a beam set on a deprecated machine selected: each commissioned ion machine's range shifters, snouts and spot tunes, the values the beams use, and `CreatePBSIonBeam`'s help |
-| `tools/probe_line_weights.py` | Probes the line weight limit behind ComputeDose's "line weights are outside machine limits" refusals of 4DDD phase plans |
-| `tools/probe_phase_rebuild.py` | Tests whether rebuilding a phase beam set with filler spots passes ComputeDose, and how far that moves the dose |
-| `tools/probe_mc_uncertainty.py` | Checks whether a script can give a rebuilt phase beam set the source's Monte Carlo settings (statistical uncertainty), so that ComputeDose accepts it |
 
 **`probe_raystation.py`** runs with a PBS plan selected. Without `VALIDATE` it sets, calls and saves nothing. It records, in sections, writing the file after every section so a run that RS ends keeps what was read:
 - **objects**: each object's help and `dir()` names, the contract properties read once (patient and free-text values redacted), and the commands looked up but not called (help arguments and `Returns:`, Python signature, .NET reflection signature when reachable);
@@ -184,7 +181,7 @@ uv run python tools/build_v2025_hints.py rs_api/probes/rs_probe_20261127_190437.
 ## Tests and lint
 
 ```bash
-uv run python -m unittest discover -s tests                    # 133 tests
+uv run python -m unittest discover -s tests                    # 126 tests
 xvfb-run -a uv run python -m unittest discover -s tests       # including the Tk window tests (Linux)
 uv run --with ruff ruff check src tools tests scripts         # line length 120, set in pyproject.toml
 ```

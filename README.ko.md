@@ -175,9 +175,6 @@ uv run python tools/rs_api_access.py members      # 속성 접근 표
 | `tools/probe_ambiguous.py` | 에뮬레이터가 아직 추측하는 부분(없는 멤버의 예외, 처방 목록 이름 등)을 확인합니다 |
 | `tools/probe_layer_copy.py` | 변환된 플랜을 원본과 레이어 단위로 비교합니다 |
 | `tools/probe_batch_failures.py` | 단종 장비의 빔셋을 선택한 상태에서, 커미셔닝된 이온 장비별 레인지 시프터·스나우트·스팟 튠, 빔이 쓰는 값, `CreatePBSIonBeam` 도움말을 보고합니다 |
-| `tools/probe_line_weights.py` | 4DDD 위상 플랜에서 ComputeDose가 "line weights are outside machine limits"로 거부하는 원인인 라인 가중치 한계를 확인합니다 |
-| `tools/probe_phase_rebuild.py` | 빈틈에 채움 스팟을 넣어 위상 빔셋을 다시 만들면 ComputeDose를 통과하는지, 선량이 얼마나 달라지는지 확인합니다 |
-| `tools/probe_mc_uncertainty.py` | 다시 만든 위상 빔셋에 원본의 Monte Carlo 설정(통계 불확도)을 스크립트로 넣어 ComputeDose가 받아들이는지 확인합니다 |
 
 **`probe_raystation.py`**는 PBS 플랜을 선택한 상태에서 실행합니다. `VALIDATE`가 없으면 아무것도 설정·호출·저장하지 않습니다. 결과는 아래 섹션들로 기록하며, 섹션이 끝날 때마다 파일을 쓰므로 RS가 실행을 끊어도 그때까지 읽은 내용은 남습니다.
 - **objects**: 객체별 도움말과 `dir()` 이름, 한 번씩 읽은 계약 속성(환자 정보와 자유 텍스트 값은 가림), 호출하지 않고 조회만 한 명령(도움말 인자와 `Returns:`, Python 시그니처, 가능하면 .NET 리플렉션 시그니처)
@@ -202,7 +199,7 @@ uv run python tools/build_v2025_hints.py rs_api/probes/rs_probe_20261127_190437.
 ## 테스트와 린트
 
 ```bash
-uv run python -m unittest discover -s tests                    # 테스트 133개
+uv run python -m unittest discover -s tests                    # 테스트 126개
 xvfb-run -a uv run python -m unittest discover -s tests       # Tk 창 테스트 포함 (Linux)
 uv run --with ruff ruff check src tools tests scripts         # 줄 길이 120, pyproject.toml에 설정
 ```
