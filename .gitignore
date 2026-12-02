@@ -1,0 +1,35 @@
+# Python development environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local worktrees and run outputs
+.worktrees/
+runs/
+local/
+api_exports/
+
+# Local credentials and raw clinical exports
+.env
+.env.*
+!.env.example
+*.dcm
+*.dcm.bak
+
+# Original RS captures can include patient labels in generated help headers.
+/rs_api/
+
+# Personal local instructions
+CLAUDE.local.md
+
+# Local reference corpus: original clinical scripts and DICOM (see docs/SOURCE_REVIEW.md)
+/corpus/

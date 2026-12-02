@@ -1,0 +1,26 @@
+[project]
+name = "rs-emulator"
+version = "0.1.0"
+description = "Offline stateful RayStation scripting API emulator for development tests"
+readme = "README.md"
+requires-python = ">=3.8,<3.9"
+dependencies = ["numpy==1.19.5"]  # the version in RayStation 2023B's script Python (probe 2026-11-27)
+
+[project.scripts]
+rs-emulator = "rs_emulator.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv]
+python-preference = "only-managed"
+python-downloads = "never"
+
+[tool.ruff]
+line-length = 120  # the width the code is written to
+
+[tool.ruff.lint]
+# UP031: the RayStation scripts use %-formatting throughout and were validated in RayStation as written.
+# BLE001: calls into RayStation raise .NET exceptions of unknown type, so they are caught broadly on purpose.
+ignore = ["UP031", "BLE001"]

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "photon_static": true,
+  "grid": {
+    "shape": [
+      3,
+      4,
+      5
+    ],
+    "corner": {
+      "x": -1.25,
+      "y": -1,
+      "z": -1.5
+    },
+    "spacing": {
+      "x": 0.5,
+      "y": 0.5,
+      "z": 1
+    }
+  },
+  "rois": [
+    {
+      "name": "Target",
+      "type": "Ptv",
+      "mask": "all"
+    }
+  ]
+}

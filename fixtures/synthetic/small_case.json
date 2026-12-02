@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "patient": {"id": "SYNTHETIC-001", "name": "Synthetic^Patient"},
+  "case_name": "SyntheticCase",
+  "examination_name": "SyntheticCT",
+  "plan_name": "SyntheticPlan",
+  "beam_set_name": "SyntheticBeamSet",
+  "fractions": 30,
+  "grid": {
+    "shape": [3, 4, 5],
+    "corner": {"x": -1.25, "y": -2.0, "z": -2.25},
+    "spacing": {"x": 0.5, "y": 1.0, "z": 1.5}
+  },
+  "dose": {"linear_cgy": {"offset": 200, "x": 10, "y": 20, "z": 30}},
+  "rois": [
+    {"name": "External", "type": "External", "mask": "all"},
+    {"name": "Target", "type": "Ptv", "mask": "all"}
+  ],
+  "pois": [{"name": "Isocenter", "point": {"x": 0, "y": 0, "z": 0}, "type": "Isocenter"}],
+  "inputs": []
+}

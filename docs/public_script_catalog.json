@@ -1,0 +1,203 @@
+{
+  "scope": "Public source evidence. Exact-byte comparison against the original 87-entry inventory only; not a semantic clone audit.",
+  "sources": [
+    {
+      "repo": "wrssc/ray_scripts",
+      "commit": "c74c16fa9e77922ff7dcbdaf3bc003fbe67c01b5",
+      "path": "library/StructureOperations.py",
+      "git_blob_sha1": "d8e7ba59d32792f23120f227e44e6b544f8483e9",
+      "sha256": "506b10dd96eedf5af1ed43d43723455fbe0599a8d57b3562c74c6fc6fba66fb0",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "wrssc/ray_scripts",
+      "commit": "c74c16fa9e77922ff7dcbdaf3bc003fbe67c01b5",
+      "path": "library/BeamOperations.py",
+      "git_blob_sha1": "a6d3f110606514dad8682e9969c27c63121dccbd",
+      "sha256": "e855719af168680a1d4981b5659b51dce20025bd5131200f283a3b505b571441",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "wrssc/ray_scripts",
+      "commit": "c74c16fa9e77922ff7dcbdaf3bc003fbe67c01b5",
+      "path": "library/DicomExport.py",
+      "git_blob_sha1": "4cd82e1df0b77de3b00824db15fb3ac94341ef38",
+      "sha256": "547c5b44c49b159e73807050735a234f1a4dda455c3dfd1c6f8ec4e1efbd09f1",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "wrssc/ray_scripts",
+      "commit": "c74c16fa9e77922ff7dcbdaf3bc003fbe67c01b5",
+      "path": "library/OptimizationOperations.py",
+      "git_blob_sha1": "04c5c03a0a54b31ae3a7a27faa766aa7776d404f",
+      "sha256": "d5ec851c79a7466bc664bac22fc8b2ee1cacb5224d02b0148ee33cf338af7c5e",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "dicom/raystation-scripts",
+      "commit": "b66795ede1caa8603ea100c34d90c4f3d861b782",
+      "path": "functions/objective_functions.py",
+      "git_blob_sha1": "3616674d3fa638adb13430d0cfd141fa0af492dd",
+      "sha256": "71295cedd442f8e8bfa0c19c6020a8d981c74781095644590beec507e94fffaa",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "dicom/raystation-scripts",
+      "commit": "b66795ede1caa8603ea100c34d90c4f3d861b782",
+      "path": "functions/structure_set_functions.py",
+      "git_blob_sha1": "fab23dfc51db10177c094110baf67bee8babd4a1",
+      "sha256": "c42a770cba9d2667148e58738781118dc1f119564076b5a9ae764c8c3700de70",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "dicom/raystation-scripts",
+      "commit": "b66795ede1caa8603ea100c34d90c4f3d861b782",
+      "path": "scripts/create_and_export_qa_plan.py",
+      "git_blob_sha1": "a9343a842ecd06d1e610ec2508d7df983ba0db1f",
+      "sha256": "d8eb04a153663db587da1b7a801fbc952abcd3c19f89374dc846ed13bdfa7aca",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "dicom/raystation-scripts",
+      "commit": "b66795ede1caa8603ea100c34d90c4f3d861b782",
+      "path": "legacy/create_perturbed_dose.py",
+      "git_blob_sha1": "ad8a65242d6f07f8228fa2f20a6cbee3fd23ec56",
+      "sha256": "c62a7ac10f592c3f7e3f2fad2a61b66cff6b5c49408affb7bb0f2bab116d4c67",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "Collinear-Ventures/RTViewer",
+      "commit": "0788d449e7d4bd72558bee29cf2010ca2b924fb9",
+      "path": "raystation_export.py",
+      "git_blob_sha1": "87fa79ef4b40c79b6a8b42566e8521d19e0811a2",
+      "sha256": "d448c69f2230fa5c2099be6579fd9b53aef45e7b692d1b02028de8773f71ac1b",
+      "existing_inventory_exact_match": null,
+      "local_copy": "references/public_raystation/Collinear-Ventures/RTViewer/raystation_export.py"
+    },
+    {
+      "repo": "s2atoru/RayStationScripts",
+      "commit": "ffdc9217b20b13cc99d3dd52f06b2cc6c5d3fe52",
+      "path": "GetGradientIndices/GetGradientIndices.py",
+      "git_blob_sha1": "1145b7a8266e2c22d186806589c80fdba3f337f5",
+      "sha256": "c9581145f394b8d91edfccf5e89aa9515298b46d1d295e38a6ceaf2c684c952f",
+      "existing_inventory_exact_match": null,
+      "local_copy": "references/public_raystation/s2atoru/RayStationScripts/GetGradientIndices/GetGradientIndices.py"
+    },
+    {
+      "repo": "s2atoru/RayStationScripts",
+      "commit": "ffdc9217b20b13cc99d3dd52f06b2cc6c5d3fe52",
+      "path": "ShiftMlcs/ShiftMlcs.py",
+      "git_blob_sha1": "fe12fc55539b21f243f6c13f902f286cecde814d",
+      "sha256": "836d3009f49d04fbb9702e97bfae322b4a48b6a882ea8a92f081de53b6983bbe",
+      "existing_inventory_exact_match": null,
+      "local_copy": "references/public_raystation/s2atoru/RayStationScripts/ShiftMlcs/ShiftMlcs.py"
+    },
+    {
+      "repo": "s2atoru/RayStationScripts",
+      "commit": "ffdc9217b20b13cc99d3dd52f06b2cc6c5d3fe52",
+      "path": "CheckClinicalGoals/CheckClinicalGoals.py",
+      "git_blob_sha1": "760901fb9bc3c33235efddd18021b3641e2bea7f",
+      "sha256": "7a45f5b668afcd35570506c1d527da41c2b66e0fa0f85844bb599d95e005bafe",
+      "existing_inventory_exact_match": null,
+      "local_copy": "references/public_raystation/s2atoru/RayStationScripts/CheckClinicalGoals/CheckClinicalGoals.py"
+    },
+    {
+      "repo": "KaleyWhite/med-phys-scripts",
+      "commit": "3f0d13a326d85e4e2d5c03ce86167c53518b5e46",
+      "path": "RayStation/struct_propagation_4dct.py",
+      "git_blob_sha1": "87fedf0c8ce70b1529f715b17f7997309948bf82",
+      "sha256": "a55ecf5c55e277d2f84704cb38ea0aa2480cfbaac7f7bd9f5c93523062f6087b",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "KaleyWhite/med-phys-scripts",
+      "commit": "3f0d13a326d85e4e2d5c03ce86167c53518b5e46",
+      "path": "RayStation/qact_adaptive_analysis.py",
+      "git_blob_sha1": "596e8da1182ed414537cf3ec9765ce1d5a1ce86e",
+      "sha256": "13a27ad8c48abaf3053889a54649db06dc4ca7b5a5fa81a4dc49c6e0fdcda21c",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "KaleyWhite/med-phys-scripts",
+      "commit": "3f0d13a326d85e4e2d5c03ce86167c53518b5e46",
+      "path": "RayStation/export_dvh_curves.py",
+      "git_blob_sha1": "ad79f6482c391e5a815bde3e01db216688fae001",
+      "sha256": "12b77d07c796a153474c1d9cd9f6fa06449b0dd5c2497cdde66d68090b26a2d1",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "KaleyWhite/med-phys-scripts",
+      "commit": "3f0d13a326d85e4e2d5c03ce86167c53518b5e46",
+      "path": "RayStation/print_report.py",
+      "git_blob_sha1": "0f37b95b1e14d26e162a3e90b91532a0d927de2a",
+      "sha256": "d258d209d5331def84c688ecaebaceb98c935ae2aa1b78592fc9dd6adc3851ba",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "jokh38/Txtime_DR",
+      "commit": "a7e034139292b623db2481c85e384881b91d1e52",
+      "path": "RS_script_txtime_dr.py",
+      "git_blob_sha1": "30932beacbcc8315f90ef1321ffb178bf6d458e8",
+      "sha256": "76d5fb425cdc5d476c13c9776d6936077566da292a2405d2eb790bbdce78cad1",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "edithvillegas/RayStation-scripts",
+      "commit": "ddf87626218c0d46a7986fd4ae62106d5fdfd74f",
+      "path": "roi_poi_scripts/roi_comparison.py",
+      "git_blob_sha1": "40e3b8b0d1d6a9080e0c1dbc2f6e195730c0e6c0",
+      "sha256": "a5330119c8ad46cdc74929a9a2e5df85b24a1508ddef59206d4bd6768534c6f9",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "edithvillegas/RayStation-scripts",
+      "commit": "ddf87626218c0d46a7986fd4ae62106d5fdfd74f",
+      "path": "plan_evaluation/get_dvhs.py",
+      "git_blob_sha1": "2baad1232b422f8e18fd3a0cda91964846607fb4",
+      "sha256": "3ee9d2aab7491323731f8c29593b1e8e836fc1f9e5ebd0528a59b810089f28d7",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "prerakmody/dose-eval-via-existing-plan-parameters",
+      "commit": "7a9294612004e85865b8f3d973f2f3c13d897290",
+      "path": "src/hnDoseProtons.py",
+      "git_blob_sha1": "6353de1da8a7e9b9f1b8853a4edfecd70d87774c",
+      "sha256": "16f36f9d2ae2cd7fa89cd6e5a0aaf467a4068fa05f92a21a822ea1a914b6ee7e",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "prerakmody/dose-eval-via-existing-plan-parameters",
+      "commit": "7a9294612004e85865b8f3d973f2f3c13d897290",
+      "path": "src/hnDosePhotons.py",
+      "git_blob_sha1": "fce092080991ad0ed0251c7974e0b13571b45004",
+      "sha256": "4691ea14d4400cd8ca95f176ee865601810ace468ce70ca80927494d3e5b0c7d",
+      "existing_inventory_exact_match": null,
+      "local_copy": null
+    },
+    {
+      "repo": "Kiragroh/PAM-BAM",
+      "commit": "34099a11384af3f93f74efaee67bdb153f2c73e3",
+      "path": "scripts/raystation/PAM_BAM.py",
+      "git_blob_sha1": "d0875fe3e9230f818dbb9fc83e9d6fd9efa0c543",
+      "sha256": "6a3ec89fc794f489c72d7023cb22d5bf89e67d6fbe1dbbbd9ec394243896536e",
+      "existing_inventory_exact_match": null,
+      "local_copy": "references/public_raystation/Kiragroh/PAM-BAM/scripts/raystation/PAM_BAM.py"
+    }
+  ]
+}
